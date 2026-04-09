@@ -11,8 +11,26 @@ use defmt::info;
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use esp_hal::clock::CpuClock;
+use esp_hal::i2c::master::{Config as I2cConfig, I2c};
+use esp_hal::ledc::Ledc;
+use esp_hal::rmt::Rmt;
+use esp_hal::spi::master::{Config as SpiConfig, Spi};
+use esp_hal::spi::Mode;
+use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use esp_radio::ble::controller::BleConnector;
+use smart_lock::{
+    components::{
+        button::{button_task, probe_button},
+        led::{led_task, probe_led, show_status_with_fallback, StatusIndication},
+        nfc::{nfc_task, probe_nfc},
+        servo::{servo_task, probe_servo, lock_with_fallback},
+        uwb::{uwb_task, probe_uwb},
+        ComponentRegistry,
+    },
+};
+use smart_lock_core::ComponentId;
+use static_cell::StaticCell;
 
 #[panic_handler]
 fn panic(info: &core::panic::PanicInfo) -> ! {
@@ -23,15 +41,20 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 extern crate alloc;
 
 // This creates a default app-descriptor required by the esp-idf bootloader.
-// For more information see: <https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/app_image_format.html#application-description>
 esp_bootloader_esp_idf::esp_app_desc!();
+
+// Static storage for the component registry
+static REGISTRY: StaticCell<ComponentRegistry> = StaticCell::new();
+
+// Static storage for LEDC (needed for servo timer lifetime)
+static LEDC: StaticCell<Ledc<'static>> = StaticCell::new();
 
 #[allow(
     clippy::large_stack_frames,
     reason = "it's not unusual to allocate larger buffers etc. in main"
 )]
 #[esp_rtos::main]
-async fn main(_spawner: Spawner) -> ! {
+async fn main(spawner: Spawner) -> ! {
     rtt_target::rtt_init_defmt!();
 
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
@@ -58,7 +81,7 @@ async fn main(_spawner: Spawner) -> ! {
     info!("esp_radio initialized successfully!");
 
     info!("About to initialize WiFi controller...");
-    let (mut _wifi_controller, _interfaces) =
+    let (_wifi_controller, _interfaces) =
         esp_radio::wifi::new(&radio_init, peripherals.WIFI, Default::default())
             .expect("Failed to initialize Wi-Fi controller");
     info!("WiFi controller initialized successfully!");
@@ -69,9 +92,125 @@ async fn main(_spawner: Spawner) -> ! {
 
     info!("WiFi and BLE fully initialized!");
 
-    // Main async loop
+    // Initialize component registry
+    let registry = REGISTRY.init(ComponentRegistry::new());
+    info!("Component registry initialized");
+
+    // ========== PROBE COMPONENTS ==========
+
+    // Probe for button on GPIO0
+    // Note: On ESP32-C6 DevKit, boot button is GPIO9 but that's used for UWB IRQ
+    // Wire an external button between GPIO0 and GND
+    info!("Probing for button on GPIO0...");
+    let button_handle = probe_button(peripherals.GPIO0);
+    if button_handle.is_some() {
+        registry.mark_available(ComponentId::Button);
+        info!("Button detected on GPIO0");
+    } else {
+        info!("Button not detected on GPIO0");
+    }
+
+    // Probe for LED on GPIO2
+    info!("Probing for LED on GPIO2...");
+    let rmt = Rmt::new(peripherals.RMT, Rate::from_mhz(80)).unwrap();
+    let led_handle = probe_led(rmt, peripherals.GPIO2);
+    if led_handle.is_some() {
+        registry.mark_available(ComponentId::Led);
+        info!("LED detected on GPIO2");
+    } else {
+        info!("LED not detected on GPIO2");
+    }
+
+    // Probe for servo on GPIO22 (LEDC PWM)
+    info!("Probing for servo on GPIO22...");
+    let ledc = LEDC.init(Ledc::new(peripherals.LEDC));
+    let servo_handle = probe_servo(ledc, peripherals.GPIO22);
+    if servo_handle.is_some() {
+        registry.mark_available(ComponentId::Servo);
+        info!("Servo detected on GPIO22");
+    } else {
+        info!("Servo not detected on GPIO22");
+    }
+
+    // Probe for PN532 NFC on I2C (GPIO18 SDA, GPIO19 SCL)
+    info!("Probing for PN532 NFC on I2C (GPIO18/19)...");
+    let i2c_config = I2cConfig::default().with_frequency(Rate::from_khz(100));
+    let i2c = I2c::new(peripherals.I2C0, i2c_config)
+        .unwrap()
+        .with_sda(peripherals.GPIO18)
+        .with_scl(peripherals.GPIO19);
+    let nfc_handle = probe_nfc(i2c);
+    if nfc_handle.is_some() {
+        registry.mark_available(ComponentId::Nfc);
+        info!("PN532 NFC detected");
+    } else {
+        info!("PN532 NFC not detected");
+    }
+
+    // Probe for DW3000 UWB on SPI (GPIO4-9)
+    info!("Probing for DW3000 UWB on SPI (GPIO4-9)...");
+    let spi_config = SpiConfig::default()
+        .with_frequency(Rate::from_mhz(4))
+        .with_mode(Mode::_0);
+    let spi = Spi::new(peripherals.SPI2, spi_config)
+        .unwrap()
+        .with_sck(peripherals.GPIO4)
+        .with_miso(peripherals.GPIO5)
+        .with_mosi(peripherals.GPIO6);
+    let uwb_handle = probe_uwb(
+        spi,
+        peripherals.GPIO7,  // CS
+        peripherals.GPIO8,  // RST
+        peripherals.GPIO9,  // IRQ
+    );
+    if uwb_handle.is_some() {
+        registry.mark_available(ComponentId::Uwb);
+        info!("DW3000 UWB detected");
+    } else {
+        info!("DW3000 UWB not detected");
+    }
+
+    // ========== SPAWN TASKS ==========
+
+    if let Some(handle) = button_handle {
+        spawner.spawn(button_task(registry, handle)).ok();
+    }
+    if let Some(handle) = led_handle {
+        spawner.spawn(led_task(registry, handle)).ok();
+    }
+    if let Some(handle) = servo_handle {
+        spawner.spawn(servo_task(registry, handle)).ok();
+    }
+    if let Some(handle) = nfc_handle {
+        spawner.spawn(nfc_task(registry, handle)).ok();
+    }
+    if let Some(handle) = uwb_handle {
+        spawner.spawn(uwb_task(registry, handle)).ok();
+    }
+
+    // Log component summary
+    let status = registry.status();
+    info!(
+        "Detected: Button={}, LED={}, Servo={}, NFC={}, UWB={}",
+        status.button,
+        status.led.is_some(),
+        status.servo,
+        status.nfc,
+        status.uwb
+    );
+
+    // Show initial status (locked)
+    show_status_with_fallback(registry, StatusIndication::Locked);
+
+    // If servo available, lock on startup
+    if registry.is_available(ComponentId::Servo) {
+        lock_with_fallback(registry);
+    }
+
+    info!("Initialization complete. Press button to toggle lock.");
+
+    // Main loop - just keep alive, button task handles lock toggling
     loop {
-        info!("Hello from Embassy async world!");
-        Timer::after(Duration::from_millis(500)).await;
+        Timer::after(Duration::from_secs(60)).await;
     }
 }

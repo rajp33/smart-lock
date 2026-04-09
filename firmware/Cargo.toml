@@ -9,6 +9,9 @@ name = "smart-lock"
 path = "./src/bin/main.rs"
 
 [dependencies]
+# Core business logic (hardware-agnostic, testable with normal unit tests)
+smart-lock-core = { path = "../smart-lock-core", features = ["defmt"] }
+
 esp-hal = { version = "~1.0", features = ["defmt", "esp32c6", "unstable"] }
 
 esp-rtos = { version = "0.2.0", features = [
@@ -46,6 +49,7 @@ esp-radio = { version = "0.17.0", features = [
   "wifi",
 ] }
 rtt-target = { version = "0.6.2", features = ["defmt"] }
+static_cell = "2.1"
 smoltcp = { version = "0.12.0", default-features = false, features = [
   "defmt",
   "medium-ethernet",
@@ -59,3 +63,7 @@ smoltcp = { version = "0.12.0", default-features = false, features = [
   "socket-tcp",
   "socket-udp",
 ] }
+esp-hal-servo = { version = "0.4", default-features = false, features = ["esp32c6", "async"] }
+embedded-hal-async = "1.0"
+embedded-hal = "1.0"
+dw3000-ng = { version = "0.8", features = ["async"] }

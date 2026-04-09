@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "author": "Smart Lock Project",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-c6-devkitc-1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-neopixel",
+      "id": "led1",
+      "top": 100,
+      "left": 200,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": 100,
+      "left": -80,
+      "attrs": {
+        "color": "green"
+      }
+    }
+  ],
+  "connections": [
+    ["esp:TX", "$serialMonitor:RX", "", []],
+    ["esp:RX", "$serialMonitor:TX", "", []],
+    ["esp:2", "led1:DIN", "green", ["h10", "v50"]],
+    ["esp:3V3", "led1:VDD", "red", ["h20", "v40"]],
+    ["esp:GND.1", "led1:VSS", "black", ["h30", "v60"]],
+    ["btn1:1.l", "esp:0", "blue", ["h-20", "v-30"]],
+    ["btn1:2.l", "esp:GND.2", "black", ["h-30", "v-40"]]
+  ],
+  "dependencies": {}
+}

@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "firmware",
-    "companion-app/src-tauri",
+    "companion-app/src-tauri", "smart-lock-core",
 ]
 
 [workspace.dependencies]

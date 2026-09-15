@@ -1,60 +1,121 @@
-//! Component registry for tracking detected hardware.
+//! Component registry for tracking initialized hardware and runtime status.
 //!
-//! The registry maintains a fixed-size array of boolean flags indicating
-//! which components have been successfully probed and are operational.
+//! Availability means the firmware successfully configured the component's
+//! interface. GPIO/PWM setup alone cannot physically detect an LED or servo.
 
-use smart_lock_core::{ComponentId, ComponentStatus, LedStatus, Rgb};
+use core::cell::RefCell;
 
-/// Registry tracking which hardware components have been detected.
+use embassy_sync::blocking_mutex::Mutex;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use smart_lock_core::{ComponentId, ComponentStatus, LedStatus, LockState, Rgb};
+
+#[derive(Clone, Copy)]
+struct RegistrySnapshot {
+    available: [bool; ComponentId::COUNT],
+    led_status: Option<LedStatus>,
+    lock_state: LockState,
+    revision: u32,
+}
+
+/// Registry tracking configured component interfaces and runtime state.
 ///
 /// This struct is designed to be stored in a static location and shared
 /// across tasks via `&'static` references.
 pub struct ComponentRegistry {
-    detected: [bool; ComponentId::COUNT],
-    led_status: Option<LedStatus>,
+    snapshot: Mutex<CriticalSectionRawMutex, RefCell<RegistrySnapshot>>,
 }
 
 impl ComponentRegistry {
     /// Create a new registry with all components marked as unavailable.
     pub const fn new() -> Self {
         Self {
-            detected: [false; ComponentId::COUNT],
-            led_status: None,
+            snapshot: Mutex::new(RefCell::new(RegistrySnapshot {
+                available: [false; ComponentId::COUNT],
+                led_status: None,
+                lock_state: LockState::Unknown,
+                revision: 0,
+            })),
         }
     }
 
-    /// Mark a component as available/detected.
-    pub fn mark_available(&mut self, id: ComponentId) {
-        self.detected[id.as_index()] = true;
+    /// Mark a component interface as configured and available to firmware.
+    ///
+    /// For GPIO-only devices such as the LED and servo, this does not prove
+    /// that the physical device is connected; it records successful peripheral
+    /// initialization.
+    pub fn mark_available(&self, id: ComponentId) {
+        self.snapshot.lock(|cell| {
+            let mut snapshot = cell.borrow_mut();
+            if !snapshot.available[id.as_index()] {
+                snapshot.available[id.as_index()] = true;
+                if id == ComponentId::Led && snapshot.led_status.is_none() {
+                    snapshot.led_status = Some(LedStatus {
+                        current_color: Rgb::OFF,
+                    });
+                }
+                snapshot.revision = snapshot.revision.wrapping_add(1);
+            }
+        });
     }
 
     /// Check if a component is available.
     pub fn is_available(&self, id: ComponentId) -> bool {
-        self.detected[id.as_index()]
+        self.snapshot
+            .lock(|cell| cell.borrow().available[id.as_index()])
     }
 
     /// Update the LED status (color).
-    pub fn update_led_status(&mut self, color: Rgb) {
-        self.led_status = Some(LedStatus {
-            current_color: color,
+    pub fn update_led_status(&self, color: Rgb) {
+        self.snapshot.lock(|cell| {
+            let mut snapshot = cell.borrow_mut();
+            let status = Some(LedStatus {
+                current_color: color,
+            });
+            if snapshot.led_status != status {
+                snapshot.led_status = status;
+                snapshot.revision = snapshot.revision.wrapping_add(1);
+            }
         });
+    }
+
+    /// Update the authoritative runtime lock state.
+    pub fn update_lock_state(&self, state: LockState) {
+        self.snapshot.lock(|cell| {
+            let mut snapshot = cell.borrow_mut();
+            if snapshot.lock_state != state {
+                snapshot.lock_state = state;
+                snapshot.revision = snapshot.revision.wrapping_add(1);
+            }
+        });
+    }
+
+    pub fn lock_state(&self) -> LockState {
+        self.snapshot.lock(|cell| cell.borrow().lock_state)
+    }
+
+    /// Monotonic wrapping revision for consumers that poll for changes.
+    pub fn revision(&self) -> u32 {
+        self.snapshot.lock(|cell| cell.borrow().revision)
     }
 
     /// Get the current component status for reporting.
     pub fn status(&self) -> ComponentStatus {
-        ComponentStatus {
-            button: self.is_available(ComponentId::Button),
-            led: if self.is_available(ComponentId::Led) {
-                self.led_status
-            } else {
-                None
-            },
-            servo: self.is_available(ComponentId::Servo),
-            nfc: self.is_available(ComponentId::Nfc),
-            uwb: self.is_available(ComponentId::Uwb),
-            secure_element: self.is_available(ComponentId::SecureElement),
-            reed_switch: self.is_available(ComponentId::ReedSwitch),
-        }
+        self.snapshot.lock(|cell| {
+            let snapshot = *cell.borrow();
+            ComponentStatus {
+                button: snapshot.available[ComponentId::Button.as_index()],
+                led: if snapshot.available[ComponentId::Led.as_index()] {
+                    snapshot.led_status
+                } else {
+                    None
+                },
+                servo: snapshot.available[ComponentId::Servo.as_index()],
+                nfc: snapshot.available[ComponentId::Nfc.as_index()],
+                uwb: snapshot.available[ComponentId::Uwb.as_index()],
+                secure_element: snapshot.available[ComponentId::SecureElement.as_index()],
+                reed_switch: snapshot.available[ComponentId::ReedSwitch.as_index()],
+            }
+        })
     }
 }
 

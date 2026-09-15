@@ -30,8 +30,7 @@ The `smart-lock-core` library contains all testable business logic and supports 
 ### Running Tests
 
 ```bash
-cd smart-lock-core
-cargo test
+cargo test --all-features --package smart-lock-core
 ```
 
 ### Writing Tests
@@ -112,13 +111,29 @@ For hardware-specific code, you'll need to test on actual ESP32-C6 hardware:
 
 2. **Flash to device:**
    ```bash
-   cargo espflash flash --monitor
+   cargo run --release
    ```
 
 3. **Manual testing:**
-   - Observe defmt logs via RTT
+   - Observe defmt logs through the configured `probe-rs` runner
    - Verify hardware behavior
    - Test integration points
+
+### BLE GATT Hardware Checklist
+
+The BLE implementation is development-only and unauthenticated. Test with an isolated lock mechanism: any nearby client can currently write lock/unlock commands.
+
+Using a BLE inspection client such as nRF Connect:
+
+1. Confirm an advertisement named `SmartLock-XXXX` exposes service `12345678-1234-1234-1234-123456789abc`.
+2. Connect and enumerate Status (`12345678-1234-1234-1234-123456789001`), Command (`12345678-1234-1234-1234-123456789002`), Response (`12345678-1234-1234-1234-123456789003`), and Logs (`12345678-1234-1234-1234-123456789004`).
+3. Negotiate a larger ATT MTU before testing longer JSON or notifications. Commands must use one normal write; prepared/execute long writes are deliberately rejected.
+4. Read Status, then subscribe to Status and Response notifications.
+5. Write `{"cmd":"GetStatus"}` and confirm Response contains valid JSON. With the mechanism made safe, separately test `{"cmd":"Lock"}` and `{"cmd":"Unlock"}`.
+6. Verify status notifications after state changes, clean reconnect after client disconnect, the five-minute idle timeout, and long-press connection override.
+7. Record results explicitly. Until this checklist is completed on physical hardware, compilation and host transport tests do not establish BLE interoperability.
+
+The full UUID and response contract is recorded in `openspec/changes/add-ble-gatt-service/specs/firmware-ble-gatt/spec.md`.
 
 ## Development Workflow
 
@@ -128,12 +143,10 @@ For hardware-specific code, you'll need to test on actual ESP32-C6 hardware:
 
 ### 2. Implementation Phase (TDD)
 ```bash
-cd smart-lock-core
-
 # Write a failing test
 # Implement the feature
 # Run tests
-cargo test
+cargo test --all-features --package smart-lock-core
 
 # Repeat until done
 ```
@@ -235,35 +248,25 @@ mod tests {
 
 ## CI/CD Integration
 
-GitHub Actions example:
+`.github/workflows/rust_ci.yml` deliberately separates host core checks, the host Tauri backend, and the embedded firmware. Run equivalent local checks with:
 
-```yaml
-name: Test
+```bash
+# Repository root: host-testable behavior
+cargo build --release --package smart-lock-core
+cargo clippy --all-features --package smart-lock-core -- -D warnings
+cargo test --all-features --package smart-lock-core --no-fail-fast
 
-on: [push, pull_request]
-
-jobs:
-  test-core:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-      - name: Run core library tests
-        run: cd smart-lock-core && cargo test
-
-  build-firmware:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      - uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          target: riscv32imac-unknown-none-elf
-      - name: Build firmware
-        run: cd firmware && cargo build
+# Embedded target and firmware-specific .cargo/config.toml
+cd firmware
+cargo build --release
+cargo clippy -- -D warnings
 ```
+
+The CI firmware size budget sums the ELF `text` and initialized `data` load footprint. It does not use the debug ELF's on-disk byte count, which includes debug and symbol metadata that is not flashed. Zero-initialized `bss` is RAM usage and is also excluded from the flash budget.
+
+## Current Hardware Baseline
+
+The GPIO0 button-to-GPIO22 servo lock/unlock path has been verified on ESP32-C6 hardware. NFC, UWB, LED behavior, and wireless command paths still require their own hardware or end-to-end verification; successful compilation is not evidence that those integrations work electrically.
 
 ## Resources
 

@@ -22,9 +22,9 @@ Implementation tasks for BLE GATT server enabling companion app communication. T
 
 **File:** `firmware/Cargo.toml`
 
-- [ ] Add `bleps` crate for async BLE GATT server
-- [ ] Add `serde-json-core` for no_std JSON serialization
-- [ ] Verify dependencies compile with existing crates
+- [x] Add `bleps` crate for async BLE GATT server
+- [x] Add `serde-json-core` for no_std JSON serialization
+- [x] Verify dependencies compile with existing crates
 
 **Validation:**
 ```bash
@@ -35,13 +35,9 @@ cargo build -p smart-lock
 
 **File:** `smart-lock-core/src/component.rs`, `smart-lock-core/src/protocol.rs`, `smart-lock-core/src/lock_state.rs`
 
-- [ ] Add `serde` dependency to `smart-lock-core/Cargo.toml` (with `derive` feature)
-- [ ] Add `#[derive(Serialize, Deserialize)]` to `ComponentStatus`
-- [ ] Add `#[derive(Serialize, Deserialize)]` to `LockState`
-- [ ] Add `#[derive(Serialize, Deserialize)]` to `Command`
-- [ ] Add `#[derive(Serialize, Deserialize)]` to `Response`
-- [ ] Add `#[derive(Serialize, Deserialize)]` to `ErrorCode`
-- [ ] Use `#[serde(rename = "...")]` for compact JSON field names
+- [x] Add optional `serde` support to `smart-lock-core/Cargo.toml`
+- [x] Add serialization support to status/lock/command/response/error wire types
+- [x] Use a strict, no-allocation command wire parser and compact tagged response format
 
 **Validation:**
 ```bash
@@ -53,10 +49,10 @@ cargo build -p smart-lock
 
 **File:** `smart-lock-core/src/protocol.rs`
 
-- [ ] Add `Lock` variant to `Command` enum
-- [ ] Add `Unlock` variant to `Command` enum
-- [ ] Add `SetLedColor { r: u8, g: u8, b: u8 }` variant to `Command` enum
-- [ ] Update tests for new variants
+- [x] Add `Lock` variant to `Command` enum
+- [x] Add `Unlock` variant to `Command` enum
+- [x] Add `SetLedColor { r: u8, g: u8, b: u8 }` variant to `Command` enum
+- [x] Update tests for new variants
 
 **Validation:**
 ```bash
@@ -67,13 +63,13 @@ cd smart-lock-core && cargo test
 
 **File:** `smart-lock-core/src/ble.rs`
 
-- [ ] Create new module `ble.rs`
-- [ ] Define `SERVICE_UUID` constant
-- [ ] Define `STATUS_CHAR_UUID` constant
-- [ ] Define `COMMAND_CHAR_UUID` constant
-- [ ] Define `RESPONSE_CHAR_UUID` constant
-- [ ] Define `LOGS_CHAR_UUID` constant
-- [ ] Export from `lib.rs`
+- [x] Create new module `ble.rs`
+- [x] Define `SERVICE_UUID` constant
+- [x] Define `STATUS_CHAR_UUID` constant
+- [x] Define `COMMAND_CHAR_UUID` constant
+- [x] Define `RESPONSE_CHAR_UUID` constant
+- [x] Define `LOGS_CHAR_UUID` constant
+- [x] Export from `lib.rs`
 
 **Validation:**
 ```bash
@@ -93,12 +89,12 @@ cargo build -p smart-lock
 - `firmware/src/ble/advertising.rs`
 - `firmware/src/ble/commands.rs`
 
-- [ ] Create `firmware/src/ble/` directory
-- [ ] Create `mod.rs` with submodule declarations
-- [ ] Create empty `gatt.rs` with placeholder
-- [ ] Create empty `advertising.rs` with placeholder
-- [ ] Create empty `commands.rs` with placeholder
-- [ ] Export `ble` module from `firmware/src/lib.rs`
+- [x] Create `firmware/src/ble/` directory
+- [x] Create `mod.rs` with submodule declarations
+- [x] Create and implement `gatt.rs`
+- [x] Create and implement `advertising.rs`
+- [x] Create and implement `commands.rs`
+- [x] Export `ble` module from `firmware/src/lib.rs`
 
 **Validation:**
 ```bash
@@ -109,10 +105,10 @@ cargo build -p smart-lock
 
 **File:** `firmware/src/ble/advertising.rs`
 
-- [ ] Create `start_advertising(connector, device_name)` function
-- [ ] Configure advertisement data with service UUID
-- [ ] Set scan response with device name "SmartLock-XXXX"
-- [ ] Derive device name suffix from MAC address
+- [x] Create advertising setup function
+- [x] Configure advertisement data with service UUID
+- [x] Set scan response with device name "SmartLock-XXXX"
+- [x] Derive device name suffix from MAC address
 - [ ] Return handle for stopping advertising
 
 **Validation:**
@@ -129,12 +125,12 @@ cargo build -p smart-lock
 
 **File:** `firmware/src/ble/gatt.rs`
 
-- [ ] Define GATT attribute table with 4 characteristics
-- [ ] Implement Status characteristic (Read, Notify)
-- [ ] Implement Command characteristic (Write)
-- [ ] Implement Response characteristic (Read, Notify)
-- [ ] Implement Logs characteristic (Notify)
-- [ ] Add Client Characteristic Configuration Descriptors (CCCD) for notifications
+- [x] Define GATT attribute table with 4 characteristics
+- [x] Implement Status characteristic (Read, Notify)
+- [x] Implement Command characteristic (Write)
+- [x] Implement Response characteristic (Read, Notify)
+- [x] Implement Logs characteristic (Notify)
+- [x] Add Client Characteristic Configuration Descriptors (CCCD) for notifications
 
 **Validation:**
 ```bash
@@ -145,10 +141,10 @@ cargo build -p smart-lock
 
 **File:** `firmware/src/ble/gatt.rs`
 
-- [ ] Create `read_status(registry) -> heapless::String<256>` function
-- [ ] Serialize ComponentStatus and LockState to JSON
-- [ ] Create `read_response() -> heapless::String<256>` function
-- [ ] Return cached last response
+- [x] Create bounded, offset-aware status read handler
+- [x] Serialize ComponentStatus and LockState to JSON
+- [x] Create bounded, offset-aware response read handler
+- [x] Return cached last response
 
 **Validation:**
 ```bash
@@ -159,14 +155,14 @@ cargo build -p smart-lock
 
 **File:** `firmware/src/ble/commands.rs`
 
-- [ ] Create `handle_command(json: &[u8], registry) -> Response` function
-- [ ] Deserialize JSON to Command enum
-- [ ] Match command variants:
+- [x] Create `handle_command(json: &[u8], registry) -> Response` function
+- [x] Strictly decode JSON into validated commands
+- [x] Match command variants:
   - `GetStatus` → Return current status
   - `Lock` → Send to servo channel, return Ok/Error
   - `Unlock` → Send to servo channel, return Ok/Error
   - `SetLedColor` → Send to LED channel, return Ok/Error
-- [ ] Handle deserialization errors with InvalidParameter response
+- [x] Handle deserialization errors with InvalidParameter response
 
 **Validation:**
 ```bash
@@ -181,12 +177,12 @@ cargo build -p smart-lock
 
 **File:** `firmware/src/ble/gatt.rs`
 
-- [ ] Create `#[embassy_executor::task] async fn ble_gatt_task(...)`
-- [ ] Accept BleConnector and &'static ComponentRegistry
-- [ ] Start advertising
-- [ ] Handle connection events
-- [ ] Process GATT read/write requests
-- [ ] Send notifications on state changes
+- [x] Create `#[embassy_executor::task] async fn ble_gatt_task(...)`
+- [x] Accept BleConnector and &'static ComponentRegistry
+- [x] Start advertising
+- [x] Handle connection events
+- [x] Process GATT read/write requests
+- [x] Send notifications on state changes
 
 **Validation:**
 ```bash
@@ -199,8 +195,8 @@ cargo build -p smart-lock
 
 - [ ] Create static channel for status updates
 - [ ] Create function `notify_status_change()` callable from other modules
-- [ ] Track CCCD subscription state per characteristic
-- [ ] Only send notifications when client is subscribed
+- [x] Track CCCD subscription state per characteristic
+- [x] Only send notifications when client is subscribed
 
 **Validation:**
 ```bash
@@ -211,10 +207,10 @@ cargo build -p smart-lock
 
 **File:** `firmware/src/bin/main.rs`
 
-- [ ] Import BLE module
-- [ ] Create BleConnector (already exists, refactor to pass to task)
-- [ ] Spawn `ble_gatt_task` after component probing
-- [ ] Log BLE initialization status
+- [x] Import BLE module
+- [x] Create BleConnector and pass it to the task
+- [x] Spawn `ble_gatt_task` after component probing
+- [x] Log BLE initialization status
 
 **Validation:**
 ```bash
@@ -232,8 +228,8 @@ cargo build -p smart-lock
 
 - [ ] Add `BleDisconnect` event type to button long-press handler
 - [ ] Create `disconnect_current_client()` function in BLE module
-- [ ] Wire button long-press to trigger disconnect
-- [ ] Resume advertising after forced disconnect
+- [x] Wire button long-press signal to trigger disconnect
+- [x] Resume advertising after forced disconnect
 
 **Validation:**
 ```bash
@@ -245,10 +241,10 @@ cargo build -p smart-lock
 
 **File:** `firmware/src/ble/gatt.rs`
 
-- [ ] Track last activity timestamp
+- [x] Track last activity timestamp
 - [ ] Update timestamp on any GATT operation
-- [ ] Check for 5-minute idle timeout in task loop
-- [ ] Disconnect and resume advertising on timeout
+- [x] Check for 5-minute idle timeout in task loop
+- [x] Disconnect and resume advertising on timeout
 
 **Validation:**
 ```bash
@@ -265,9 +261,9 @@ cargo build -p smart-lock
 **File:** `firmware/src/ble/gatt.rs`
 
 - [ ] Create ring buffer for recent log messages
-- [ ] Hook into defmt output (or create parallel log sink)
-- [ ] Send log lines to Logs characteristic when subscribed
-- [ ] Rate-limit notifications to prevent flooding
+- [x] Create a parallel bounded UTF-8 diagnostic sink (raw defmt frames are not text)
+- [x] Send selected diagnostic lines to Logs only when subscribed
+- [x] Bound queued diagnostics and notification cadence to prevent flooding
 
 **Note:** This is a nice-to-have. Can be deferred if time-constrained.
 
@@ -285,9 +281,9 @@ cargo build -p smart-lock
 
 **File:** `smart-lock-core/src/protocol.rs`
 
-- [ ] Test Command serialization/deserialization round-trip
-- [ ] Test Response serialization
-- [ ] Test edge cases (empty fields, max-length strings)
+- [x] Test strict command decoding for all variants
+- [x] Test Response serialization
+- [x] Test malformed, extra, missing, oversize, queue, offset, and MTU edge cases
 
 **Validation:**
 ```bash
@@ -311,9 +307,9 @@ cd smart-lock-core && cargo test
 
 **File:** `firmware/diagram.json`
 
-- [ ] Check if Wokwi supports BLE simulation
-- [ ] If not, document limitation
-- [ ] Focus hardware testing for BLE features
+- [x] Check if Wokwi supports BLE simulation
+- [x] Document the physical-hardware BLE validation limitation
+- [x] Focus hardware testing for BLE features
 
 ---
 
@@ -334,8 +330,8 @@ Sequential dependencies:
 
 ## Completion Checklist
 
-- [ ] All unit tests pass (`cargo test -p smart-lock-core`)
-- [ ] Firmware compiles without warnings (`cargo clippy -p smart-lock`)
+- [x] All unit tests pass (`cargo test -p smart-lock-core --features protocol`)
+- [x] Firmware compiles without warnings (`cargo clippy --release -- -D warnings`)
 - [ ] Device advertises over BLE with correct name
 - [ ] Service and characteristics discoverable
 - [ ] GetStatus command returns valid JSON

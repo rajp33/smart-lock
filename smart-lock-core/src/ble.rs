@@ -1,0 +1,9 @@
+//! Stable BLE UUIDs and bounded transport constants shared with clients.
+
+pub const SERVICE_UUID: &str = "12345678-1234-1234-1234-123456789abc";
+pub const STATUS_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789001";
+pub const COMMAND_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789002";
+pub const RESPONSE_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789003";
+pub const LOGS_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789004";
+pub const MAX_CONNECTIONS: usize = 1;
+pub const IDLE_TIMEOUT_SECS: u64 = 5 * 60;

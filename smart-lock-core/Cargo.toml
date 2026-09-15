@@ -2,13 +2,19 @@
 name = "smart-lock-core"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 defmt = { version = "1.0", optional = true }
+heapless = { version = "0.8", features = ["serde"], optional = true }
+serde = { version = "1", default-features = false, features = ["derive"], optional = true }
+serde-json-core = { version = "0.6", optional = true }
 
 [dev-dependencies]
 # Testing dependencies only - not included in embedded build
+proptest = "1"
 
 [features]
 # Optional defmt support for embedded debugging
 default = []
+protocol = ["dep:heapless", "dep:serde", "dep:serde-json-core"]

@@ -72,7 +72,11 @@ impl<'d> UwbHandle<'d> {
         self.cs.set_low();
 
         // Send header
-        if self.spi.transfer_in_place(&mut header[..header_len]).is_err() {
+        if self
+            .spi
+            .transfer_in_place(&mut header[..header_len])
+            .is_err()
+        {
             self.cs.set_high();
             return Err(());
         }

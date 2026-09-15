@@ -4,7 +4,7 @@
 
 The ESP32-C6 firmware needs a BLE GATT server to communicate with the companion app. This is the primary configuration interface before WiFi is configured. The implementation must:
 - Work within no_std constraints (limited heap, no dynamic allocation in hot paths)
-- Coexist with WiFi and Thread radios (already initialized in main.rs)
+- Coexist with the currently initialized WiFi radio and preserve a path for later Thread coexistence
 - Integrate with existing Embassy async runtime
 - Use existing component registry and command types
 
@@ -14,7 +14,7 @@ The ESP32-C6 firmware needs a BLE GATT server to communicate with the companion 
 - Implement minimal viable BLE GATT server for device discovery and configuration
 - Support status queries and lock/unlock commands
 - Enable real-time status notifications
-- Maintain <100ms response latency for commands
+- Target <100ms response latency for commands; this remains a hardware measurement
 
 ### Non-Goals
 - Full Apple Home Key protocol (Phase 6)
@@ -55,7 +55,7 @@ Service: 12345678-1234-1234-1234-123456789abc
 │   └── Value: JSON-encoded Response
 └── Logs Characteristic (UUID: 12345678-1234-1234-1234-123456789004)
     ├── Properties: Notify
-    └── Value: UTF-8 log lines (defmt formatted)
+    └── Value: UTF-8 lines explicitly submitted to a parallel BLE text sink
 ```
 
 **Rationale:**
@@ -75,7 +75,8 @@ Service: 12345678-1234-1234-1234-123456789abc
 - Simple integration with companion app (standard JSON)
 
 **Constraints:**
-- Maximum message size limited to characteristic MTU (~512 bytes)
+- Maximum encoded message size is 256 bytes; notification payload is additionally bounded
+  by the negotiated ATT MTU and the stack's fixed transport buffers
 - Use `heapless::String<256>` for serialization buffers
 
 ### Decision 4: Embassy Channel for Command Dispatch
@@ -170,11 +171,24 @@ The BLE task monitors component state changes and pushes notifications:
 |-----------|---------------|
 | BLE connection context | ~2KB |
 | GATT attribute table | ~1KB |
-| JSON serialization buffer | 512B |
+| JSON serialization buffer | 256B |
 | Command/Response channels | 256B |
 | **Total BLE overhead** | ~4KB |
 
-Available heap after radio init: ~64KB (plenty of headroom)
+The implementation uses fixed-capacity buffers in hot paths; actual free heap and radio
+coexistence remain hardware-validation items rather than assumed values.
+
+### Security boundary
+
+This phase intentionally defers authentication. Consequently, actuator writes are
+unauthenticated and the service is development-only. Production enablement requires a
+separate approved pairing/authentication design.
+
+### Log scope
+
+Raw `defmt` frames are binary and are not valid UTF-8. The Logs characteristic therefore
+only carries text explicitly submitted to the bounded BLE log queue; it does not claim to
+mirror arbitrary `defmt` output.
 
 ## Testing Strategy
 
@@ -182,6 +196,20 @@ Available heap after radio init: ~64KB (plenty of headroom)
 2. **Integration:** Use `nRF Connect` app to test GATT characteristics
 3. **Wokwi:** Simulate BLE advertising (limited GATT support)
 4. **Hardware:** Full end-to-end with companion app
+
+Wokwi does not currently provide a trustworthy end-to-end BLE GATT peripheral test for this
+target, so discovery, subscription, timeout, disconnect, latency (including NFC coexistence),
+and actuator behavior remain physical-hardware tests.
+
+## Implemented deviations and prerequisites
+
+- State notifications poll the registry revision instead of using a separate static status
+  channel; this keeps the registry as the source of truth.
+- Logs are selected UTF-8 diagnostics from a bounded parallel sink, not decoded raw `defmt`.
+- Full JSON notifications require a client-negotiated ATT MTU large enough for the encoded value
+  plus the three-byte ATT notification overhead. Smaller-MTU clients can read the cached value.
+- No command-latency claim has been measured. Hardware validation must cover BLE/WiFi and attached
+  NFC coexistence.
 
 ## Open Questions
 

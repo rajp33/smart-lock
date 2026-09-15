@@ -1,0 +1,45 @@
+name: Companion App CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "companion-app/**"
+  pull_request:
+    paths:
+      - "companion-app/**"
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: companion-app
+
+jobs:
+  frontend-checks:
+    name: Frontend Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Type check (svelte-check)
+        run: bun run check
+
+      - name: Lint (OxLint)
+        run: bun run lint
+
+      - name: Format check (OxFmt)
+        run: bun run format:check
+
+      - name: Unit tests (Vitest)
+        run: bun run test
+
+      - name: Build frontend
+        run: bun run build

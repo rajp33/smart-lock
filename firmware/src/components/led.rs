@@ -7,8 +7,8 @@ use defmt::{info, warn};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, Receiver, Sender};
 use embassy_time::{Duration, Timer};
-use esp_hal::gpio::interconnect::PeripheralOutput;
 use esp_hal::gpio::Level;
+use esp_hal::gpio::interconnect::PeripheralOutput;
 use esp_hal::rmt::{Channel as RmtChannel, PulseCode, Rmt, Tx, TxChannelConfig, TxChannelCreator};
 use smart_lock_core::{ComponentId, Rgb};
 
@@ -168,7 +168,7 @@ where
 
     match rmt.channel0.configure_tx(pin, config) {
         Ok(channel) => {
-            info!("LED probe: RMT channel configured successfully");
+            info!("LED interface: RMT configured (physical presence not detectable)");
             Some(LedHandle {
                 channel: Some(channel),
             })
@@ -187,6 +187,7 @@ pub async fn led_task(registry: &'static ComponentRegistry, mut handle: LedHandl
 
     // Show boot sequence
     handle.show_boot_sequence().await;
+    registry.update_led_status(Rgb::OFF);
 
     // Process commands from channel
     let receiver: Receiver<'_, CriticalSectionRawMutex, LedCommand, 4> = LED_CHANNEL.receiver();
@@ -196,12 +197,15 @@ pub async fn led_task(registry: &'static ComponentRegistry, mut handle: LedHandl
         match cmd {
             LedCommand::SetColor(color) => {
                 handle.set_color(color);
+                registry.update_led_status(color);
             }
             LedCommand::ShowStatus(status) => {
                 handle.show_status(status);
+                registry.update_led_status(LedHandle::status_to_color(status));
             }
             LedCommand::Off => {
                 handle.off();
+                registry.update_led_status(Rgb::OFF);
             }
         }
 
@@ -214,7 +218,10 @@ pub async fn led_task(registry: &'static ComponentRegistry, mut handle: LedHandl
 pub fn show_status_with_fallback(registry: &ComponentRegistry, status: StatusIndication) {
     if registry.is_available(ComponentId::Led) {
         // Send command to LED task
-        if LED_CHANNEL.try_send(LedCommand::ShowStatus(status)).is_err() {
+        if LED_CHANNEL
+            .try_send(LedCommand::ShowStatus(status))
+            .is_err()
+        {
             warn!("LED channel full, status not shown");
         }
     } else {

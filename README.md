@@ -1,6 +1,6 @@
 # Smart Lock
 
-Matter-compatible smart lock system with modular hardware support for ESP32-C6.
+Experimental ESP32-C6 smart-lock firmware with a hardware-agnostic Rust core and a Tauri/Svelte companion-app scaffold.
 
 ## Project Structure
 
@@ -12,18 +12,25 @@ smart-lock/
 └── Cargo.toml            # Workspace root
 ```
 
-## Features (Modular)
+## Current Status
 
-All hardware components are optional and independently testable:
+Implemented today:
 
-- **Core Platform**: ESP32-C6 (Thread/BLE/WiFi 6)
-- **Matter over Thread**: Smart home connectivity
-- **Servo Control**: Physical lock actuation (DS3225)
-- **NFC Home Key**: Apple Home Key tap-to-unlock (PN532)
-- **UWB/Aliro**: Proximity-based unlock (DWM3000)
-- **Secure Element**: Hardware key storage (ATECC608B)
-- **Sensors**: Door state (reed switch), manual button
-- **Status LED**: Visual feedback (WS2812B)
+- ESP32-C6 Embassy firmware initialization and component registry
+- GPIO0 button input wired to GPIO22 servo lock/unlock control (verified on hardware)
+- WS2812B status LED, PN532 NFC, and DW3000 UWB probing/task foundations
+- Development-only BLE advertising and an unauthenticated GATT service for status, commands, responses, and selected text diagnostics
+- Host-testable `no_std` lock-state, component-status, and protocol logic
+- Tauri 2 + Svelte 5 starter app with frontend checks and tests
+
+Planned or incomplete:
+
+- BLE GATT hardware interoperability and companion-app device communication
+- Matter over Thread, Apple Home Key authentication, and Aliro/UWB unlock flows
+- Secure-element and reed-switch integration
+- Smart-lock configuration, calibration, and diagnostics UI
+
+The BLE service is not production-safe: nearby clients can issue actuator commands without authentication. Its transport behavior is covered by host regressions and the firmware cross-build, but discovery, subscriptions, disconnect behavior, and command execution have not yet been validated on BLE hardware.
 
 ## Quick Start
 
@@ -44,31 +51,48 @@ cargo build --release
 
 ```bash
 cd companion-app
-bun install
+bun install --frozen-lockfile
 bun run tauri dev
 ```
 
 ### Building Both
 
 ```bash
-# Firmware
-cd firmware && cargo build
+# Core tests (from the repository root)
+cargo test --all-features --package smart-lock-core
 
-# Companion app
-cd companion-app && bun run tauri build
+# Firmware cross-build
+(cd firmware && cargo build --release)
+
+# Frontend checks
+(cd companion-app && bun run check && bun run lint && bun run test)
+
+# Full desktop bundle (requires Tauri platform dependencies)
+(cd companion-app && bun run tauri build)
 ```
+
+## Development Setup
+
+Install pre-commit hooks to catch issues before they reach CI:
+
+```bash
+brew install lefthook   # macOS
+lefthook install        # enable git hooks
+```
+
+Hooks run only for relevant changed files. Rust checks are split by host and embedded build context; frontend changes run type checking, linting, formatting, and unit tests.
 
 ## Documentation
 
 - **Project Overview**: `openspec/project.md`
-- **Companion App Design**: `openspec/companion-app.md`
+- **Firmware Testing**: `firmware/TESTING.md`
 - **Development Workflow**: `openspec/AGENTS.md`
 
 ## Development Philosophy
 
 Build and test features incrementally. Each hardware component can be added one at a time, enabling iterative development without requiring all hardware upfront.
 
-The companion app automatically adapts its UI based on detected components.
+The intended companion app will adapt to detected components; the current UI is still the Tauri starter screen.
 
 ## License
 

@@ -6,6 +6,8 @@
 
 Ordered implementation tasks for Phase 1 component detection framework. Tasks are organized for incremental delivery with validation at each step.
 
+> Historical scope note: this checklist predates later servo, NFC, and UWB work. It records task intent, not the repository's complete current status. See `README.md` for the implemented/planned boundary. Hardware confirmation is intentionally narrow: GPIO0 button input successfully toggles the GPIO22 servo; no LED, NFC, UWB, or BLE hardware validation is claimed.
+
 ## Prerequisites
 
 - [x] ESP32-C6 firmware boots successfully
@@ -339,12 +341,16 @@ cd smart-lock-core && cargo test
 
 **Manual testing on ESP32-C6-DevKitC-1:**
 
-- [ ] Flash firmware
+- [x] Flash firmware
 - [ ] Verify RTT log shows component detection
 - [ ] Press button, verify log output
 - [ ] Connect WS2812B to IO2, reflash
 - [ ] Verify boot color sequence
 - [ ] Press button, verify LED color change
+
+Additional verified path outside this checklist's original LED-focused acceptance criteria:
+
+- [x] Press GPIO0 button and verify GPIO22 servo lock/unlock actuation
 
 ---
 
@@ -366,7 +372,7 @@ Sequential dependencies:
 
 - [x] All unit tests pass (`cargo test -p smart-lock-core`)
 - [x] Firmware compiles without warnings (`cargo clippy -p smart-lock`)
-- [ ] Firmware boots on real hardware
+- [x] Firmware boots on real hardware
 - [ ] Button press detected and logged
 - [ ] LED shows boot sequence (when connected)
 - [ ] Console fallback works (when LED disconnected)

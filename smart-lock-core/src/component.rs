@@ -8,6 +8,7 @@
 /// Components are detected at runtime and may or may not be present.
 /// The `COUNT` constant provides the total number of components for array sizing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "protocol", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[repr(u8)]
 pub enum ComponentId {
@@ -40,6 +41,7 @@ impl ComponentId {
 
 /// RGB color value for LED control
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "protocol", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Rgb {
     pub r: u8,
@@ -67,6 +69,7 @@ impl Rgb {
 
 /// Status information for the LED component
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "protocol", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct LedStatus {
     /// Current color being displayed
@@ -78,6 +81,7 @@ pub struct LedStatus {
 /// This struct provides a flat representation of component availability
 /// suitable for serialization and transmission over BLE/HTTP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "protocol", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct ComponentStatus {
     /// Button is detected and operational

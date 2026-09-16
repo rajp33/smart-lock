@@ -112,8 +112,10 @@ impl<'d> NfcHandle<'d> {
             return Err(());
         }
 
-        info!("NFC response bytes: {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
-              frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[6], frame[7]);
+        info!(
+            "NFC response bytes: {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
+            frame[0], frame[1], frame[2], frame[3], frame[4], frame[5], frame[6], frame[7]
+        );
 
         // Parse frame: skip ready byte, find preamble/startcode
         // Frame format: [ready] [preamble] [startcode1] [startcode2] [len] [lcs] [tfi] [data...] [dcs] [postamble]
@@ -122,7 +124,12 @@ impl<'d> NfcHandle<'d> {
             || frame[offset + 1] != PN532_STARTCODE1
             || frame[offset + 2] != PN532_STARTCODE2
         {
-            warn!("NFC bad frame header: {:02X} {:02X} {:02X}", frame[offset], frame[offset+1], frame[offset+2]);
+            warn!(
+                "NFC bad frame header: {:02X} {:02X} {:02X}",
+                frame[offset],
+                frame[offset + 1],
+                frame[offset + 2]
+            );
             return Err(());
         }
 
@@ -182,13 +189,20 @@ impl<'d> NfcHandle<'d> {
             return Err(());
         }
 
-        info!("NFC ACK bytes: {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
-              ack[0], ack[1], ack[2], ack[3], ack[4], ack[5], ack[6]);
+        info!(
+            "NFC ACK bytes: {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
+            ack[0], ack[1], ack[2], ack[3], ack[4], ack[5], ack[6]
+        );
 
         // Check for ACK (skip ready byte at index 0)
         if ack[1] == 0x00 && ack[2] == 0x00 && ack[3] == 0xFF && ack[4] == 0x00 && ack[5] == 0xFF {
             Ok(true)
-        } else if ack[1] == 0x00 && ack[2] == 0x00 && ack[3] == 0xFF && ack[4] == 0xFF && ack[5] == 0x00 {
+        } else if ack[1] == 0x00
+            && ack[2] == 0x00
+            && ack[3] == 0xFF
+            && ack[4] == 0xFF
+            && ack[5] == 0x00
+        {
             warn!("NFC received NACK");
             Ok(false)
         } else {

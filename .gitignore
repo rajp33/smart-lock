@@ -2,9 +2,12 @@
 debug/
 target/
 
-# Editor configuration
-.vscode/
-.zed/
+# Editor configuration (commit settings.json for shared format-on-save)
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.zed/*
+!.zed/settings.json
 .helix/
 .nvim.lua
 

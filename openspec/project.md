@@ -1,5 +1,7 @@
 # Project Context
 
+> This document captures the target architecture and original phased roadmap. It is not a live implementation checklist. See `README.md` for the current implemented/planned boundary. The firmware now contains a development-only, unauthenticated BLE GATT service, but it has not been validated on BLE hardware. The only recorded hardware validation to date is the GPIO0 button-to-GPIO22 servo lock/unlock path; LED, NFC, UWB, and BLE behavior have not been inferred as hardware-validated.
+
 ## Purpose
 Matter-compatible smart lock system with modular, multi-protocol unlock capabilities. All components are optional and independently testable:
 
@@ -435,7 +437,7 @@ The firmware exposes configuration and diagnostic interfaces via multiple protoc
 
 ## Development Phases
 
-The modular architecture allows incremental hardware addition and testing. Firmware and companion app can be developed in parallel.
+The modular architecture allows incremental hardware addition and testing. Firmware and companion app can be developed in parallel. The checklists below are historical planning artifacts, not authoritative progress tracking; completed code may span phases while end-to-end validation remains outstanding.
 
 ### Phase 1: Core Platform (ESP32-C6 only)
 **Firmware:**

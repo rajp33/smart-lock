@@ -9,4 +9,5 @@
 // If you need to test pure business logic without hardware dependencies,
 // extract it into a separate module/crate that can be tested with std.
 
+pub mod ble;
 pub mod components;

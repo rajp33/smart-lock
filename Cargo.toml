@@ -4,6 +4,7 @@ members = [
     "firmware",
     "companion-app/src-tauri", "smart-lock-core",
 ]
+exclude = ["vendor/bleps"]
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }

@@ -4,12 +4,14 @@
 //! the time, the switch positions and the requests, and drives the servo when
 //! it says so. Nothing else in the firmware can reach the servo.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use defmt::{info, warn};
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+#[cfg(feature = "matter")]
+use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use smart_lock_core::{
@@ -23,6 +25,8 @@ use super::position::PositionSwitches;
 use super::servo::ServoHandle;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+/// A longer gap between two looks at the switches means the lock was held up.
+const LONGEST_NORMAL_GAP: Duration = Duration::from_millis(100);
 const BENCH_WARNING_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Whether this build assumes positions instead of reading the switches.
@@ -35,14 +39,29 @@ const SENSING: Sensing = if BENCH_BUILD {
 };
 
 static CONTROLLER: Mutex<CriticalSectionRawMutex, RefCell<LockController>> =
-    Mutex::new(RefCell::new(LockController::new(SENSING, true)));
+    Mutex::new(RefCell::new(LockController::new(
+        SENSING,
+        cfg!(feature = "open-bluetooth"),
+    )));
+
+/// The status and jam flag last shown, to notice a change.
+static SHOWN: Mutex<CriticalSectionRawMutex, Cell<(LockStatus, bool)>> =
+    Mutex::new(Cell::new((LockStatus::Unknown, false)));
+
+/// Events for Matter to report.
+#[cfg(feature = "matter")]
+pub static EVENTS: Channel<CriticalSectionRawMutex, LockEvent, 8> = Channel::new();
+
+/// Fired when [`status`] changes, for Matter to report.
+#[cfg(feature = "matter")]
+pub static STATUS_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// An allowed movement on its way to the lock task. The controller refuses
 /// requests while the lock moves, so one slot is enough.
 static MOVE: Signal<CriticalSectionRawMutex, Action> = Signal::new();
 
-/// No phone or home can be enrolled in this build.
-struct NobodyEnrolled;
+/// For sources that have nobody to enroll: the button and open Bluetooth.
+pub struct NobodyEnrolled;
 
 impl Enrollment for NobodyEnrolled {
     fn is_enrolled(&self, _requester: Requester) -> bool {
@@ -52,11 +71,13 @@ impl Enrollment for NobodyEnrolled {
 
 /// Ask to lock or unlock. This is the only way to move the lock.
 ///
-/// Returns before the movement finishes.
+/// Returns before the movement finishes. `enrollment` is asked, at the moment
+/// of the decision, whether `requester` may still use the lock.
 pub fn request(
     registry: &ComponentRegistry,
     requester: Requester,
     action: Action,
+    enrollment: &impl Enrollment,
 ) -> Result<Accepted, DenyReason> {
     let now_ms = Instant::now().as_millis();
     let request = Request {
@@ -66,7 +87,7 @@ pub fn request(
     };
     let result = CONTROLLER.lock(|cell| {
         cell.borrow_mut()
-            .request(request, now_ms, &NobodyEnrolled)
+            .request(request, now_ms, enrollment)
             .inspect(|accepted| match accepted {
                 Accepted::Move(action) => MOVE.signal(*action),
                 Accepted::AlreadyThere => {}
@@ -74,7 +95,14 @@ pub fn request(
     });
     match result {
         Ok(accepted) => info!("Lock: {} asked by {}: {}", action, requester, accepted),
-        Err(reason) => warn!("Lock: {} refused for {}: {}", action, requester, reason),
+        Err(reason) => {
+            warn!("Lock: {} refused for {}: {}", action, requester, reason);
+            report(LockEvent::Denied {
+                action,
+                requester,
+                reason,
+            });
+        }
     }
     publish(registry);
     result
@@ -103,10 +131,54 @@ pub fn show_current_status(registry: &ComponentRegistry) {
 
 /// Copy the controller's state to the registry, and to the LED if it changed.
 fn publish(registry: &ComponentRegistry) {
-    let state = CONTROLLER.lock(|cell| cell.borrow().lock_state());
-    if registry.update_lock_state(state) {
+    let (state, shown) = CONTROLLER.lock(|cell| {
+        let controller = cell.borrow();
+        (
+            controller.lock_state(),
+            (controller.status(), controller.is_jammed()),
+        )
+    });
+    registry.update_lock_state(state);
+    if SHOWN.lock(|cell| cell.replace(shown)) != shown {
         show_current_status(registry);
+        #[cfg(feature = "matter")]
+        STATUS_CHANGED.signal(());
     }
+}
+
+/// Pass an event on to Matter, if this build has it.
+fn report(event: LockEvent) {
+    #[cfg(feature = "matter")]
+    if EVENTS.try_send(event).is_err() {
+        warn!("Lock: too many events, {} not reported to Matter", event);
+    }
+    #[cfg(not(feature = "matter"))]
+    let _ = event;
+}
+
+/// The state to report to home apps.
+pub fn status() -> LockStatus {
+    CONTROLLER.lock(|cell| cell.borrow().status())
+}
+
+/// Whether a movement is in progress.
+pub fn is_moving() -> bool {
+    CONTROLLER.lock(|cell| cell.borrow().is_moving())
+}
+
+/// Whether home apps may lock and unlock.
+pub fn remote_allowed() -> bool {
+    CONTROLLER.lock(|cell| cell.borrow().remote_allowed())
+}
+
+/// Allow or refuse lock and unlock from home apps.
+pub fn set_remote_allowed(allowed: bool) {
+    CONTROLLER.lock(|cell| cell.borrow_mut().set_remote_allowed(allowed));
+}
+
+/// Refuse every request from now until the restart that ends a reset.
+pub fn begin_reset() {
+    CONTROLLER.lock(|cell| cell.borrow_mut().begin_reset());
 }
 
 /// Embassy task that owns the servo and the position switches.
@@ -123,6 +195,7 @@ pub async fn lock_task(
     }
     let mut filter = PositionFilter::new();
     let mut next_bench_warning = Instant::now();
+    let mut last_look = Instant::now();
 
     loop {
         if BENCH_BUILD && Instant::now() >= next_bench_warning {
@@ -141,9 +214,16 @@ pub async fn lock_task(
         } else {
             Some(switches.read().await)
         };
-        let now_ms = Instant::now().as_millis();
+        let now = Instant::now();
+        let now_ms = now.as_millis();
+        // Matter's calculations can hold the processor for a while.
+        let unwatched = (now - last_look)
+            .checked_sub(LONGEST_NORMAL_GAP)
+            .unwrap_or(Duration::MIN);
+        last_look = now;
         let event = CONTROLLER.lock(|cell| {
             let mut controller = cell.borrow_mut();
+            controller.add_unwatched_time(unwatched.as_millis());
             reading
                 .and_then(|reading| {
                     controller.position_changed(filter.update(reading, now_ms), now_ms)
@@ -151,6 +231,9 @@ pub async fn lock_task(
                 .or_else(|| controller.tick(now_ms))
         });
 
+        if let Some(event) = event {
+            report(event);
+        }
         match event {
             Some(LockEvent::Operated { action, cause }) => {
                 info!("Lock: {} done, cause {}", action, cause);

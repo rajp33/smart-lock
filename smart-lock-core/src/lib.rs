@@ -13,6 +13,7 @@ pub mod matter;
 pub mod permission;
 pub mod position;
 pub mod protocol;
+pub mod setup_code;
 
 // Re-export main types
 pub use component::{ComponentId, ComponentStatus, LedStatus, Rgb};
@@ -21,3 +22,4 @@ pub use lock_state::{LockCommand, LockState};
 pub use permission::{Action, DenyReason, Enrollment, Request, Requester};
 pub use position::{Position, PositionFilter, SwitchLine, SwitchReading};
 pub use protocol::{Command, ErrorCode, ProtocolError, Response};
+pub use setup_code::SetupCode;

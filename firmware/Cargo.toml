@@ -10,6 +10,18 @@ name = "smart-lock"
 path = "./src/bin/main.rs"
 
 [features]
+default = ["open-bluetooth"]
+# The development Bluetooth service. It has no authentication, so it can't be
+# combined with `matter`.
+open-bluetooth = ["dep:bleps", "esp-radio/coex"]
+# Apple Home and other Matter apps over Wi-Fi. Build with --no-default-features.
+matter = [
+  "dep:embassy-embedded-hal",
+  "dep:portable-atomic",
+  "dep:rs-matter-embassy",
+  "esp-bootloader-esp-idf/embedded-storage",
+  "esp-bootloader-esp-idf/unstable-hal",
+]
 # Assume the lock reached its target when a move ends, because no position
 # switches are fitted. For the bench only, never on a door.
 bench-assumed-position = []
@@ -39,7 +51,7 @@ heapless = "0.9.4"
 defmt                  = "1.0.1"
 esp-bootloader-esp-idf = { version = "0.7.0", features = ["defmt", "esp32c6"] }
 
-bleps = { path = "../vendor/bleps", features = [
+bleps = { path = "../vendor/bleps", optional = true, features = [
   "async",
   "macros",
   "mtu256",
@@ -49,7 +61,6 @@ embedded-io = { version = "0.7.1", features = ["defmt"] }
 esp-alloc = { version = "0.12.0", features = ["defmt"] }
 esp-radio = { version = "1.0.0-rc.0", features = [
   "ble",
-  "coex",
   "defmt",
   "esp-alloc",
   "esp32c6",
@@ -75,3 +86,16 @@ esp-hal-servo = { version = "0.4", default-features = false, features = ["esp32c
 embedded-hal-async = "1.0"
 embedded-hal = "1.0"
 dw3000-ng = { version = "1.0", features = ["async"] }
+
+# Matter. Not on crates.io yet, so pinned to an exact commit. The matching
+# versions of its own dependencies are pinned in the workspace Cargo.toml.
+embassy-embedded-hal = { version = "0.6", optional = true }
+portable-atomic = { version = "1", features = ["critical-section"], optional = true }
+rs-matter-embassy = { git = "https://github.com/sysgrok/rs-matter-embassy", rev = "51e0281082a577bb782ed8f30cce75c3b50ff35c", default-features = false, features = [
+  "defmt",
+  "embassy-net",
+  "esp",
+  "events-ringbuf-size-1024",
+  "rustcrypto",
+  "trouble",
+], optional = true }

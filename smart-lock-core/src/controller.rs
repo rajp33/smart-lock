@@ -279,6 +279,17 @@ impl LockController {
         }
     }
 
+    /// Report time during which nobody could look at the switches, such as
+    /// when a long calculation held the processor.
+    ///
+    /// It doesn't count toward the time limit of a movement, so a lock that
+    /// arrived in the meantime isn't taken for a jam.
+    pub fn add_unwatched_time(&mut self, unwatched_ms: u64) {
+        if let Some(movement) = &mut self.movement {
+            movement.deadline_ms = movement.deadline_ms.saturating_add(unwatched_ms);
+        }
+    }
+
     /// What a short press of the inside button asks for.
     ///
     /// Unless the lock is known to be locked, the press locks it.
@@ -452,6 +463,16 @@ mod tests {
         // It doesn't try again by itself.
         assert_eq!(lock.tick(60_000), None);
         assert!(!lock.is_moving());
+    }
+
+    #[test]
+    fn test_unwatched_time_is_not_a_jam() {
+        let mut lock = controller(Sensing::Switches, Position::Unlocked);
+        ask(&mut lock, HOME, Action::Lock, 0).unwrap();
+        lock.add_unwatched_time(3_000);
+        assert_eq!(lock.tick(3_000), None);
+        assert!(lock.position_changed(Position::Locked, 3_060).is_some());
+        assert_eq!(lock.status(), LockStatus::Locked);
     }
 
     #[test]

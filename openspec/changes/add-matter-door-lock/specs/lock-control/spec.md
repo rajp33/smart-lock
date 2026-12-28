@@ -17,7 +17,7 @@ Every lock or unlock request SHALL pass through one permission check and one loc
 
 ### Requirement: Shared Permission Check
 
-The check SHALL decide from the request's source, identity, action and age, and from the lock's current state. It SHALL deny any request whose source has not proved its identity. The inside button counts as proved, because reaching it requires being indoors.
+The check SHALL decide from the request's source, identity, action and age, and from the lock's current state. It SHALL deny any request whose source has not proved its identity. The inside button counts as proved, because reaching it requires being indoors. The open Bluetooth service has no authentication, so it is accepted only in a development build that contains it.
 
 #### Scenario: Request from a paired home
 - **WHEN** a home that is paired with the lock and has permission to operate it asks to unlock
@@ -27,6 +27,10 @@ The check SHALL decide from the request's source, identity, action and age, and 
 #### Scenario: Request during pairing
 - **WHEN** a request arrives over a pairing session rather than from a paired home
 - **THEN** the check SHALL deny it
+
+#### Scenario: Open Bluetooth service
+- **WHEN** a request comes from the unauthenticated Bluetooth service
+- **THEN** the check SHALL deny it, unless this is a development build with that service enabled
 
 #### Scenario: Late request
 - **WHEN** more than 3 seconds have passed since the request's start time

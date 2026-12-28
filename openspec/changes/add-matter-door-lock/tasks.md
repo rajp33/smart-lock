@@ -6,11 +6,11 @@ Raj approves the proposal before task 1.1, and each install on the board.
 
 ## 1. Lock rules in `smart-lock-core`
 
-- [ ] 1.1 Add the position module: switch readings, debounce, settled position, faults
-- [ ] 1.2 Add the permission check: sources, identities, actions, deny reasons
-- [ ] 1.3 Add the lock controller: movements, confirmation, jam, manual changes, recorded results
-- [ ] 1.4 Add unit tests for every scenario in `lock-control`
-- [ ] 1.5 Add the state, event-source and operating-mode mapping used by Matter, with tests
+- [x] 1.1 Add the position module: switch readings, debounce, settled position, faults
+- [x] 1.2 Add the permission check: sources, identities, actions, deny reasons
+- [x] 1.3 Add the lock controller: movements, confirmation, jam, manual changes, recorded results
+- [x] 1.4 Add unit tests for every scenario in `lock-control`
+- [x] 1.5 Add the state, event-source and operating-mode mapping used by Matter, with tests
 
 ## 2. Move the current firmware onto the rules
 

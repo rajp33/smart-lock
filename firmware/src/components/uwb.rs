@@ -55,19 +55,17 @@ impl<'d> UwbHandle<'d> {
         // For register with sub-index: [reg_file << 1 | 0x40, offset_low, offset_high]
 
         let mut header = [0u8; 3];
-        let header_len;
-
-        if reg_offset == 0 {
+        let header_len = if reg_offset == 0 {
             // Simple read, no sub-index
             header[0] = reg_file << 1; // Read bit = 0
-            header_len = 1;
+            1
         } else {
             // Read with sub-index
             header[0] = (reg_file << 1) | 0x40; // Extended address mode
             header[1] = (reg_offset & 0x7F) as u8;
             header[2] = ((reg_offset >> 7) & 0xFF) as u8;
-            header_len = 3;
-        }
+            3
+        };
 
         self.cs.set_low();
 

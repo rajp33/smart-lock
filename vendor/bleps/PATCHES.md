@@ -15,6 +15,7 @@ Local changes are intentionally narrow:
   cannot lose a packet prefix, and validate fragmented ACL handle/boundary/length/capacity
   before reassembly;
 - track/reset the real connection handle and use it for disconnect;
+- expose whether a client is connected, since connection handle 0 is ambiguous;
 - expose CCCD state and an exact, subscribed notification send operation;
 - validate ATT/L2CAP lengths, enforce the ATT MTU floor and fixed-buffer framing bound;
 - consistently reject unsupported Prepare/Execute Write operations before callbacks.

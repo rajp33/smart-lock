@@ -69,6 +69,7 @@ pub struct AttributeServer<'a, R: CryptoRng + RngCore> {
     // (and reset it to the default when disconnecting).
     mtu: u16,
     src_handle: u16,
+    connected: bool,
     attributes: &'a mut [Attribute<'a>],
 
     #[cfg(feature = "crypto")]
@@ -100,6 +101,9 @@ bleps_dedup::dedup! {
 
         /// Current ACL connection handle, once traffic has been received.
         pub const fn connection_handle(&self) -> u16 { self.src_handle }
+
+        /// Whether a client is currently connected.
+        pub const fn is_connected(&self) -> bool { self.connected }
 
         /// Whether the client enabled notifications for a characteristic.
         pub fn notifications_enabled(&mut self, characteristic_handle: u16) -> bool {
@@ -196,6 +200,7 @@ bleps_dedup::dedup! {
                             // Reset the MTU; the next connection will need to renegotiate it.
                             self.mtu = BASE_MTU;
                             self.src_handle = 0;
+                            self.connected = false;
                             Ok(WorkResult::GotDisconnected)
                     }
                     crate::PollResult::Event(EventType::ConnectionComplete {
@@ -211,7 +216,10 @@ bleps_dedup::dedup! {
                         if _status == 0 {
                             self.security_manager.peer_address = Some(_peer_address);
                         }
-                        if _status == 0 { self.src_handle = handle; }
+                        if _status == 0 {
+                            self.src_handle = handle;
+                            self.connected = true;
+                        }
                         Ok(WorkResult::DidWork)
                     }
                     crate::PollResult::Event(EventType::LongTermKeyRequest {
@@ -675,6 +683,7 @@ impl<'a, R: CryptoRng + RngCore> AttributeServer<'a, R> {
             ble,
             mtu: BASE_MTU,
             src_handle: 0,
+            connected: false,
             attributes,
 
             #[cfg(feature = "crypto")]

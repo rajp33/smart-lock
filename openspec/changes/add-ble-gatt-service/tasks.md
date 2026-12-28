@@ -294,9 +294,9 @@ cd smart-lock-core && cargo test
 
 **Manual testing:**
 
-- [ ] Verify device appears in BLE scan with correct name
-- [ ] Connect and discover service
-- [ ] Read Status characteristic, verify JSON format
+- [x] Verify device appears in BLE scan with correct name
+- [x] Connect and discover service
+- [x] Read Status characteristic, verify JSON format
 - [ ] Write Lock command, verify servo moves (if connected)
 - [ ] Write Unlock command, verify servo moves
 - [ ] Subscribe to Status notifications, change lock state, verify notification
@@ -332,9 +332,9 @@ Sequential dependencies:
 
 - [x] All unit tests pass (`cargo test -p smart-lock-core --features protocol`)
 - [x] Firmware compiles without warnings (`cargo clippy --release -- -D warnings`)
-- [ ] Device advertises over BLE with correct name
-- [ ] Service and characteristics discoverable
-- [ ] GetStatus command returns valid JSON
+- [x] Device advertises over BLE with correct name
+- [x] Service and characteristics discoverable
+- [x] GetStatus command returns valid JSON
 - [ ] Lock/Unlock commands work (with and without servo)
 - [ ] Status notifications work on state change
 - [ ] Connection override via button works

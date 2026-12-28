@@ -15,7 +15,7 @@ use esp_radio::ble::controller::BleConnector;
 use heapless::String;
 use smart_lock_core::{
     ErrorCode, Response,
-    ble::IDLE_TIMEOUT_SECS,
+    ble::ConnectionMonitor,
     protocol::{Json, encode_response},
 };
 
@@ -94,17 +94,17 @@ pub async fn ble_gatt_task(registry: &'static ComponentRegistry, connector: BleC
         let response_pending = Cell::new(false);
         let status_read_cache = RefCell::new(status_json(registry));
         let response_read_cache = RefCell::new(response_cache.borrow().clone());
-        let last_activity = Cell::new(Instant::now());
+        let monitor = RefCell::new(ConnectionMonitor::new());
 
         let mut read_status = |offset: usize, out: &mut [u8]| {
-            last_activity.set(Instant::now());
+            monitor.borrow_mut().record_activity(now_ms());
             if offset == 0 {
                 *status_read_cache.borrow_mut() = status_json(registry);
             }
             read_at(status_read_cache.borrow().as_str(), offset, out)
         };
         let mut write_command = |offset: usize, data: &[u8]| {
-            last_activity.set(Instant::now());
+            monitor.borrow_mut().record_activity(now_ms());
             let response = if offset == 0 {
                 handle_command(data, registry)
             } else {
@@ -121,7 +121,7 @@ pub async fn ble_gatt_task(registry: &'static ComponentRegistry, connector: BleC
             response_pending.set(true);
         };
         let mut read_response = |offset: usize, out: &mut [u8]| {
-            last_activity.set(Instant::now());
+            monitor.borrow_mut().record_activity(now_ms());
             if offset == 0 {
                 *response_read_cache.borrow_mut() = response_cache.borrow().clone();
             }
@@ -164,6 +164,7 @@ pub async fn ble_gatt_task(registry: &'static ComponentRegistry, connector: BleC
         let _ = BUTTON_LONG_PRESS_SIGNAL.try_take();
         let mut last_revision = registry.revision();
         let mut last_notified_revision = last_revision;
+        let mut last_logged_revision = last_revision;
 
         loop {
             match select3(
@@ -179,15 +180,18 @@ pub async fn ble_gatt_task(registry: &'static ComponentRegistry, connector: BleC
                     break;
                 }
                 Either3::Third(()) => {
-                    info!("BLE disconnect requested by long press");
-                    let _ = try_log_line("ble: long-press disconnect");
-                    let _ = server.disconnect(0x13).await;
+                    if monitor.borrow_mut().take_manual_disconnect() {
+                        info!("BLE disconnect requested by long press");
+                        let _ = try_log_line("ble: long-press disconnect");
+                        let _ = server.disconnect(0x13).await;
+                    }
                     continue;
                 }
                 _ => {}
             }
 
-            if last_activity.get().elapsed() >= Duration::from_secs(IDLE_TIMEOUT_SECS) {
+            monitor.borrow_mut().update(server.is_connected(), now_ms());
+            if monitor.borrow_mut().take_idle_disconnect(now_ms()) {
                 info!("BLE idle timeout");
                 let _ = try_log_line("ble: idle timeout");
                 let _ = server.disconnect(0x13).await;
@@ -195,7 +199,8 @@ pub async fn ble_gatt_task(registry: &'static ComponentRegistry, connector: BleC
             }
 
             last_revision = registry.revision();
-            if last_revision != last_notified_revision {
+            if last_revision != last_logged_revision {
+                last_logged_revision = last_revision;
                 let _ = try_log_line("status: state changed");
             }
             let response_eligible = response_pending.get()
@@ -226,7 +231,7 @@ pub async fn ble_gatt_task(registry: &'static ComponentRegistry, connector: BleC
             };
 
             if let Some(notification) = notification {
-                last_activity.set(Instant::now());
+                monitor.borrow_mut().record_activity(now_ms());
                 let _ = server.notify(notification).await;
             }
         }

@@ -25,6 +25,7 @@ where
 {
     pub(crate) ble: &'a mut Ble<T>,
     pub(crate) src_handle: u16,
+    pub(crate) connected: bool,
     pub(crate) mtu: u16,
     pub(crate) attributes: &'a mut [Attribute<'a>],
 
@@ -93,6 +94,7 @@ where
         AttributeServer {
             ble,
             src_handle: 0,
+            connected: false,
             mtu: crate::attribute_server::BASE_MTU,
             attributes,
 

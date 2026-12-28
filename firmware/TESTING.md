@@ -266,7 +266,7 @@ The CI firmware size budget sums the ELF `text` and initialized `data` load foot
 
 ## Current Hardware Baseline
 
-The GPIO0 button-to-GPIO22 servo lock/unlock path has been verified on ESP32-C6 hardware. NFC, UWB, LED behavior, and wireless command paths still require their own hardware or end-to-end verification; successful compilation is not evidence that those integrations work electrically.
+The GPIO0 button-to-GPIO22 servo lock/unlock path has been verified on ESP32-C6 hardware. BLE discovery, status, notifications, reconnect, the five-minute idle timeout, lock/unlock commands with servo movement, and the three-second button override have also been verified there. The DW3000 UWB module is detected, but ranging, NFC, and LED behavior still require their own hardware verification; successful compilation is not evidence that those integrations work electrically.
 
 ## Resources
 

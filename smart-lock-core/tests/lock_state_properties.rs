@@ -25,15 +25,14 @@ fn any_command() -> impl Strategy<Value = LockCommand> {
     ]
 }
 
-/// Returns true if `(state, command)` is an intentional no-op in the state machine.
-fn is_no_op(state: LockState, command: LockCommand) -> bool {
-    matches!(
-        (state, command),
-        (LockState::Locked, LockCommand::Lock)
-            | (LockState::Unlocked, LockCommand::Unlock)
-            | (LockState::Error, LockCommand::Lock)
-            | (LockState::Error, LockCommand::Unlock)
-    )
+/// Generates only `(state, command)` pairs that are intentional no-ops.
+fn no_op_transition() -> impl Strategy<Value = (LockState, LockCommand)> {
+    prop_oneof![
+        Just((LockState::Locked, LockCommand::Lock)),
+        Just((LockState::Unlocked, LockCommand::Unlock)),
+        Just((LockState::Error, LockCommand::Lock)),
+        Just((LockState::Error, LockCommand::Unlock)),
+    ]
 }
 
 proptest! {
@@ -53,8 +52,7 @@ proptest! {
     }
 
     #[test]
-    fn no_op_transitions_preserve_state(state in any_state(), command in any_command()) {
-        prop_assume!(is_no_op(state, command));
+    fn no_op_transitions_preserve_state((state, command) in no_op_transition()) {
         prop_assert_eq!(state.apply_command(command), state);
     }
 

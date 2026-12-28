@@ -297,11 +297,11 @@ cd smart-lock-core && cargo test
 - [x] Verify device appears in BLE scan with correct name
 - [x] Connect and discover service
 - [x] Read Status characteristic, verify JSON format
-- [ ] Write Lock command, verify servo moves (if connected)
-- [ ] Write Unlock command, verify servo moves
-- [ ] Subscribe to Status notifications, change lock state, verify notification
-- [ ] Test connection override with button long-press
-- [ ] Test idle timeout (wait 5 minutes)
+- [x] Write Lock command, verify servo moves (if connected)
+- [x] Write Unlock command, verify servo moves
+- [x] Subscribe to Status notifications, change lock state, verify notification
+- [x] Test connection override with button long-press
+- [x] Test idle timeout (wait 5 minutes)
 
 ### Task 7.3: Update Wokwi simulation (if supported)
 
@@ -336,7 +336,7 @@ Sequential dependencies:
 - [x] Service and characteristics discoverable
 - [x] GetStatus command returns valid JSON
 - [ ] Lock/Unlock commands work (with and without servo)
-- [ ] Status notifications work on state change
-- [ ] Connection override via button works
-- [ ] Idle timeout disconnects inactive clients
+- [x] Status notifications work on state change
+- [x] Connection override via button works
+- [x] Idle timeout disconnects inactive clients
 - [ ] No regressions in existing component detection

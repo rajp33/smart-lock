@@ -25,12 +25,12 @@ Implemented today:
 
 Planned or incomplete:
 
-- BLE GATT hardware interoperability and companion-app device communication
+- BLE authentication and companion-app device communication
 - Matter over Thread, Apple Home Key authentication, and Aliro/UWB unlock flows
 - Secure-element and reed-switch integration
 - Smart-lock configuration, calibration, and diagnostics UI
 
-The BLE service is not production-safe: nearby clients can issue actuator commands without authentication. Its transport behavior is covered by host regressions and the firmware cross-build, but discovery, subscriptions, disconnect behavior, and command execution have not yet been validated on BLE hardware.
+The BLE service is not production-safe: nearby clients can issue actuator commands without authentication. Discovery, subscriptions, disconnect behavior, and lock/unlock commands have been validated on an ESP32-C6 board from a Mac client; other clients and larger-scale interoperability have not.
 
 ## Quick Start
 

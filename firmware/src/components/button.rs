@@ -12,11 +12,15 @@ use smart_lock_core::{ComponentId, Requester};
 
 use super::ComponentRegistry;
 use super::led::{StatusIndication, show_status_with_fallback};
-use super::lock::{button_action, request, show_current_status};
+use super::lock::{NobodyEnrolled, button_action, request, show_current_status};
 
 /// Fired once for each button long press. BLE may use this as a local,
 /// physical override request while a client is connected.
 pub static BUTTON_LONG_PRESS_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// Fired once when the button has been held for 10 seconds.
+#[cfg(feature = "matter")]
+pub static BUTTON_RESET_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Handle for an initialized button.
 pub struct ButtonHandle {
@@ -61,6 +65,7 @@ pub fn probe_button(pin: impl esp_hal::gpio::InputPin + 'static) -> Option<Butto
 ///
 /// Short press: Unlock if known to be locked, otherwise lock
 /// Long press (3s): Signal a local override to the BLE connection task.
+/// Reset hold (10s): Forget all paired homes, in Matter builds.
 #[embassy_executor::task]
 pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHandle) {
     info!("Button task started");
@@ -69,8 +74,12 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
     let mut was_pressed = false;
     let mut press_start: Option<Instant> = None;
     let mut long_press_fired = false;
+    #[cfg(feature = "matter")]
+    let mut reset_fired = false;
     const DEBOUNCE_MS: u64 = 20;
     const LONG_PRESS_MS: u64 = 3000;
+    #[cfg(feature = "matter")]
+    const RESET_MS: u64 = 10_000;
 
     loop {
         Timer::after(Duration::from_millis(DEBOUNCE_MS)).await;
@@ -82,6 +91,10 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
             // Button just pressed
             press_start = Some(Instant::now());
             long_press_fired = false;
+            #[cfg(feature = "matter")]
+            {
+                reset_fired = false;
+            }
             info!("Button pressed");
         } else if !is_pressed && was_pressed {
             // Button just released
@@ -94,7 +107,12 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
                     show_current_status(registry);
                 } else {
                     // A refusal is logged by the lock.
-                    let _ = request(registry, Requester::Button, button_action());
+                    let _ = request(
+                        registry,
+                        Requester::Button,
+                        button_action(),
+                        &NobodyEnrolled,
+                    );
                 }
             }
             press_start = None;
@@ -107,6 +125,15 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
             long_press_fired = true;
             BUTTON_LONG_PRESS_SIGNAL.signal(());
             show_status_with_fallback(registry, StatusIndication::Processing);
+        }
+
+        #[cfg(feature = "matter")]
+        if is_pressed
+            && !reset_fired
+            && press_start.is_some_and(|start| start.elapsed().as_millis() >= RESET_MS)
+        {
+            reset_fired = true;
+            BUTTON_RESET_SIGNAL.signal(());
         }
 
         was_pressed = is_pressed;

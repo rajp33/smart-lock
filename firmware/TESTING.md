@@ -119,6 +119,32 @@ For hardware-specific code, you'll need to test on actual ESP32-C6 hardware:
    - Verify hardware behavior
    - Test integration points
 
+### Lock Controller Checklist
+
+Build with `bench-assumed-position` until the thumb-turn switches are fitted, and keep the servo off any lock.
+
+1. Power the board on. The servo must not move.
+2. Press the button briefly. The first press locks, because the position is unknown. The next press unlocks.
+3. Press twice quickly. The second press is refused as busy, and the first move finishes.
+4. Hold the button for 4 seconds and release it. The servo must not move.
+
+### Matter Checklist
+
+Install and show the log, from `firmware/`:
+
+```bash
+cargo run --release --no-default-features --features matter,bench-assumed-position
+```
+
+1. The log shows this lock's own pairing code and QR code. Save a copy for the label.
+2. Pair in Apple Home and accept the "uncertified accessory" warning. The lock shows as "Bench lock".
+3. Note how Apple Home shows the lock before its first move, while the position is unknown.
+4. Lock and unlock from Apple Home, then with the button. Apple Home must follow the button.
+5. Unplug the board for 10 seconds. The servo must not move at power-on, the log must show no pairing code, and Apple Home must work again without pairing.
+6. Send a lock command during pairing, before the home is added, using a Matter test tool. It must be refused.
+7. Copy the last `MEMORY` line.
+8. Hold the button for 10 seconds. The servo must not move. After the restart, the log shows the same pairing code as before.
+
 ### BLE GATT Hardware Checklist
 
 The BLE implementation is development-only and unauthenticated. Test with an isolated lock mechanism: any nearby client can currently write lock/unlock commands.
@@ -260,6 +286,7 @@ cargo test --all-features --package smart-lock-core --no-fail-fast
 cd firmware
 cargo build --release
 cargo clippy -- -D warnings
+cargo clippy --no-default-features --features matter -- -D warnings
 ```
 
 The CI firmware size budget sums the ELF `text` and initialized `data` load footprint. It does not use the debug ELF's on-disk byte count, which includes debug and symbol metadata that is not flashed. Zero-initialized `bss` is RAM usage and is also excluded from the flash budget.

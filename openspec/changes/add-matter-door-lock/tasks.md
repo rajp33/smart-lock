@@ -22,13 +22,13 @@ Raj approves the proposal before task 1.1, and each install on the board.
 
 ## 3. Matter
 
-- [ ] 3.1 Pin the Matter and Embassy commits, add the `matter` feature, and check `cargo deny`
+- [x] 3.1 Pin the Matter and Embassy commits, add the `matter` feature, and check `cargo deny`
 - [ ] 3.2 Rebuild the default firmware with those pins and repeat the 2.5 board test
 - [ ] 3.3 Move unused stack to the heap and measure memory. Stop and report if the design's memory limit isn't met
-- [ ] 3.4 Write the door lock handler: attributes, lock, unlock, operating mode, events
-- [ ] 3.5 Add the setup code, pairing window and 10-second reset
-- [ ] 3.6 Leave the open Bluetooth service out of Matter builds
-- [ ] 3.7 Build and lint both variants in CI, with a 3,670,016-byte limit for Matter builds
+- [x] 3.4 Write the door lock handler: attributes, lock, unlock, operating mode, events
+- [x] 3.5 Add the setup code, pairing window and 10-second reset
+- [x] 3.6 Leave the open Bluetooth service out of Matter builds
+- [x] 3.7 Build and lint both variants in CI, with a 3,670,016-byte limit for Matter builds
 
 ## 4. Bench test with Apple Home (servo unloaded)
 

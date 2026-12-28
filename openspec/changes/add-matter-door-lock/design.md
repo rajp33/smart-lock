@@ -68,7 +68,7 @@ Alternative considered: always guess when switches are missing. Rejected, becaus
 
 ### Matter is a build feature at first
 
-`firmware` gets a `matter` feature, off by default, so main keeps its current behavior while this is tested. The open Bluetooth service is compiled out when it is on, because both need the Bluetooth radio and the open service has no authentication.
+`firmware` gets a `matter` feature, off by default, so main keeps its current behavior while this is tested. The open Bluetooth service is a second feature, on by default, and a build with both fails, because both need the Bluetooth radio and the open service has no authentication.
 
 Matter's pairing Bluetooth stops after pairing, which is `rs-matter`'s default. The later Bluetooth change replaces that with one shared Bluetooth server.
 
@@ -86,8 +86,10 @@ The lock makes a random code and a random device number at first start, saves th
 
 ## Risks / Trade-offs
 
-- **Memory.** The light test had 26,588 bytes of heap free at the lowest, with 165,864 bytes of main stack unused. → Move stack to the heap first, then measure. Stop and report if less than 60 KB would remain beside the roughly 95 KB planned for the Bluetooth handshake.
-- **Flash size.** The light alone was 2,067,168 bytes, and the CI limit is 2,097,152. → Raise the limit for Matter builds to 3,670,016 bytes (3.5 MB), which leaves room for two copies in 8 MB.
+- **Memory.** The light test had 26,588 bytes of heap free at the lowest, with 165,864 bytes of main stack unused. The Bluetooth handshake was measured on the board at up to 67,208 bytes of stack and 49,752 bytes of heap, 117 KB together. → Matter builds have a 200 KB heap instead of the light's 100 KB, and an 80 KB main stack. From those separate measurements, about 78 KB should remain beside the handshake. Measure it on the board. Stop and report if less than 60 KB would remain.
+- **Flash size.** The Matter build is about 1.75 MB, and the default build 1.16 MB. → The default limit stays at 2,097,152 bytes. Matter builds get 3,670,016 bytes (3.5 MB), which leaves room for two copies in 8 MB.
+- **Long calculations.** Matter's calculations can hold the processor, so the lock might look at its switches late. → Time in which it couldn't look doesn't count toward the jam limit.
+- **Damaged storage.** Matter can't start if its saved data can't be read. → The button keeps working, and a 10-second hold erases the saved homes.
 - **Unreleased packages.** Matter needs exact commits of `rs-matter`, `rs-matter-embassy` and Embassy, and Cargo applies the Embassy versions to the whole workspace, including default builds. → Pin every commit, rebuild the default firmware, and repeat its board test before merging.
 - **Not certified.** Apple Home shows an "uncertified accessory" warning.
 - **Google.** Google Home blocks remote unlock for locks that don't require a PIN.

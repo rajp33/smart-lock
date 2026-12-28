@@ -43,7 +43,12 @@ pub fn handle_command(input: &[u8], registry: &ComponentRegistry) -> Response {
 }
 
 fn move_lock(registry: &ComponentRegistry, action: Action) -> Response {
-    match lock::request(registry, Requester::OpenBluetooth, action) {
+    match lock::request(
+        registry,
+        Requester::OpenBluetooth,
+        action,
+        &lock::NobodyEnrolled,
+    ) {
         Ok(_) => Response::Ok,
         Err(reason) => Response::Error {
             code: error_code(reason),

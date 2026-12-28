@@ -11,7 +11,9 @@ Status: it builds and passes clippy. It has not been run on a board yet.
 
 ## Install
 
-Unplug the servo first. From the repository root on the Mac with the board connected by USB:
+With USB unplugged, disconnect the servo. The test doesn't use the UWB board either: check that its power wire is fully seated in the right socket, or remove all of its wires from the ESP32, including both ends of the power wire.
+
+Then connect the board by USB and run, from the repository root on the Mac:
 
 ```bash
 git fetch origin claude/project-thread-044cxu
@@ -53,7 +55,7 @@ cd firmware
 cargo run --release
 ```
 
-The lock firmware is back when its log appears. Plug the servo in after that.
+The lock firmware is back when its log appears. Unplug USB before you reconnect the servo or the UWB board.
 
 ## What to look for
 

@@ -10,7 +10,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use clatter::crypto::cipher::AesGcm;
-use clatter::crypto::dh::X25519;
 use clatter::crypto::hash::Sha256;
 use clatter::handshakepattern::noise_hybrid_nk_psk2;
 use clatter::traits::{Handshaker, Rng};
@@ -19,7 +18,7 @@ use clatter::{HybridHandshakeCore, HybridHandshakeParams};
 
 use super::crypto::{
     LockKeys, LockPublicKeys, MlKem768, PHONE_PUBLIC_LEN, PairingKind, PhoneKeys, SIGNATURES_LEN,
-    Secret,
+    Secret, X25519,
 };
 use super::message::Kind;
 use crate::permission::PhoneId;

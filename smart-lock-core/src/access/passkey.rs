@@ -41,7 +41,7 @@ impl Passkey {
         }
         let key = VerifyingKey::from_sec1_bytes(public_key).ok()?;
         Some(Self {
-            key: key.to_encoded_point(true).as_bytes().try_into().ok()?,
+            key: key.to_sec1_point(true).as_bytes().try_into().ok()?,
             site: Sha256::digest(relying_party).into(),
             origin: origin.into(),
         })
@@ -119,7 +119,7 @@ pub(super) mod tests {
     pub fn public_key() -> Vec<u8> {
         key()
             .verifying_key()
-            .to_encoded_point(false)
+            .to_sec1_point(false)
             .as_bytes()
             .to_vec()
     }

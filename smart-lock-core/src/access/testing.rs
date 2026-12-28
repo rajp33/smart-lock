@@ -66,7 +66,7 @@ impl TestPhone {
 
     pub fn keys(&self) -> PhoneKeys {
         let ml_dsa = self.ml_dsa.verifying_key().encode();
-        let p256 = self.p256.verifying_key().to_encoded_point(true);
+        let p256 = self.p256.verifying_key().to_sec1_point(true);
         PhoneKeys::from_bytes(&[&ml_dsa[..], p256.as_bytes()].concat()).unwrap()
     }
 

@@ -63,7 +63,7 @@ impl Phone {
         Self {
             ml_dsa_seed: seed,
             ml_dsa: MlDsaKey::from_seed(&Seed::from(seed)),
-            p256: P256Key::random(&mut OsRng),
+            p256: P256Key::from_slice(&random()).expect("almost every number is a key"),
             paired: None,
         }
     }
@@ -136,7 +136,7 @@ impl Phone {
     /// Its public keys.
     pub fn keys(&self) -> PhoneKeys {
         let ml_dsa = self.ml_dsa.verifying_key().encode();
-        let p256 = self.p256.verifying_key().to_encoded_point(true);
+        let p256 = self.p256.verifying_key().to_sec1_point(true);
         PhoneKeys::from_bytes(&[&ml_dsa[..], p256.as_bytes()].concat())
             .expect("both keys have a fixed length")
     }

@@ -11,16 +11,16 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use clatter::KeyPair;
 use clatter::bytearray::{ByteArray, HeapArray, SensitiveByteArray};
-use clatter::crypto::dh::X25519;
 use clatter::crypto::kem::rust_crypto_ml_kem::MlKem768 as LibraryMlKem768;
-use clatter::error::KemResult;
+use clatter::error::{DhResult, KemResult};
 use clatter::traits::{CryptoComponent, Dh, Kem, Rng};
 use ml_dsa::{MlDsa65, Signature as MlDsaSignature, VerifyingKey as MlDsaKey};
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature as P256Signature, VerifyingKey as P256Key};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::permission::PhoneId;
 
@@ -83,6 +83,42 @@ impl core::fmt::Debug for Secret {
 impl PartialEq for Secret {
     fn eq(&self, other: &Self) -> bool {
         self.0.ct_eq(&other.0).into()
+    }
+}
+
+/// X25519 from a newer package than the one that comes with the handshake
+/// library, which has a known fault on some computers.
+#[derive(Clone)]
+pub struct X25519;
+
+impl CryptoComponent for X25519 {
+    fn name() -> &'static str {
+        "25519"
+    }
+}
+
+impl Dh for X25519 {
+    type PrivateKey = SensitiveByteArray<[u8; X25519_LEN]>;
+    type PubKey = [u8; X25519_LEN];
+    type Output = SensitiveByteArray<[u8; X25519_LEN]>;
+
+    fn genkey_rng<R: Rng>(rng: &mut R) -> DhResult<KeyPair<Self::PubKey, Self::PrivateKey>> {
+        let mut bytes = Zeroizing::new([0; X25519_LEN]);
+        rng.fill_bytes(&mut *bytes);
+        let secret = Self::PrivateKey::from_slice(&*bytes);
+        Ok(KeyPair {
+            public: Self::pubkey(&secret),
+            secret,
+        })
+    }
+
+    fn pubkey(secret: &Self::PrivateKey) -> Self::PubKey {
+        PublicKey::from(&StaticSecret::from(**secret)).to_bytes()
+    }
+
+    fn dh(secret: &Self::PrivateKey, public: &Self::PubKey) -> DhResult<Self::Output> {
+        let shared = StaticSecret::from(**secret).diffie_hellman(&PublicKey::from(*public));
+        Ok(Self::Output::from_slice(shared.as_bytes()))
     }
 }
 
@@ -382,6 +418,28 @@ mod tests {
             .step_by(2)
             .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
             .collect()
+    }
+
+    /// The example in RFC 7748, section 6.1.
+    #[test]
+    fn test_x25519_matches_the_published_example() {
+        fn hex(text: &str) -> [u8; 32] {
+            core::array::from_fn(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+        }
+        let alice = SensitiveByteArray::from_slice(&hex(
+            "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+        ));
+        let bob = SensitiveByteArray::from_slice(&hex(
+            "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+        ));
+        let shared = hex("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
+        let (alice_public, bob_public) = (X25519::pubkey(&alice), X25519::pubkey(&bob));
+        assert_eq!(
+            alice_public,
+            hex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+        );
+        assert_eq!(*X25519::dh(&alice, &bob_public).unwrap(), shared);
+        assert_eq!(*X25519::dh(&bob, &alice_public).unwrap(), shared);
     }
 
     #[test]

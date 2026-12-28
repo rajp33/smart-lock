@@ -46,7 +46,39 @@ on it, also read:
 
 If the output stops with a panic about memory, the test does not fit as it is.
 
-## What it does not cover
+## On the board, beside Matter
+
+`matter/` runs the handshake beside a pretend Matter light, joined Wi-Fi and an always-on
+Bluetooth stack with room for three phones. The handshake has a low-priority thread of its
+own. It drives no output pins, but it replaces the firmware on the board and saves its Matter
+pairing in the board's settings storage.
+
+1. Unplug the servo. Connect the board by USB and run:
+
+   ```bash
+   cd experiments/pq-handshake-memory/matter
+   probe-rs erase --chip esp32c6         # wipes the board, including old pairings
+   cargo run --release
+   ```
+
+2. In Apple Home, add the light with the code `3497-011-2332` and accept the warning.
+3. Wait for `Phones can connect now`. In another terminal, serve this folder and open the page
+   in Chrome:
+
+   ```bash
+   cd experiments/pq-handshake-memory
+   python3 -m http.server 8123 --bind 127.0.0.1
+   # then open http://localhost:8123/phone-test.html
+   ```
+
+4. Press the button on the page and choose `PQ test`. Copy the `RESULT` lines.
+5. Save the last `MEMORY` line from the log. The heap must never have less than 30,720 bytes
+   free, and the longest delay must be under 50,000 us.
+6. Remove the light from Apple Home, erase the board and install the lock firmware again.
+
+## What the first board test does not cover
+
+`board/` runs the handshake with less around it. These parts are left to `matter/`:
 
 - A real Wi-Fi connection with traffic, or Matter. Wi-Fi only scans.
 - Phones connected over Bluetooth. Bluetooth only advertises, with room for three.

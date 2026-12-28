@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Bluetooth handshake timing</title>
+<style>
+  body { font: 16px/1.5 system-ui; max-width: 40rem; margin: 2rem auto; padding: 0 1rem }
+  pre { white-space: pre-wrap }
+</style>
+<h1>Bluetooth handshake timing</h1>
+<p>Bench test for the board running <code>pq-handshake-matter</code>. It uses public test keys.</p>
+<button id="run">Choose the board and run 10 connections</button>
+<pre id="log"></pre>
+<script type="module">
+  const SERVICE = '4db54a1d-8b4d-4962-9026-9c064f60ffd4'
+  const TO_LOCK = 'c275b3a7-4aeb-4042-8393-bf288f73925f'
+  const FROM_LOCK = 'ee8d4c6f-1c23-4e72-a829-d77853079987'
+  const MORE = 0x80
+  const REPLY_SIZE = 2320
+  const ROUNDS = 10
+
+  const log = (text) => { document.querySelector('#log').textContent += text + '\n' }
+  const file = async (name) => {
+    const response = await fetch(`vectors/${name}`)
+    if (!response.ok) throw new Error(`vectors/${name} is missing. Serve this folder as in the README.`)
+    return new Uint8Array(await response.arrayBuffer())
+  }
+  const median = (values) => values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]
+
+  /** Collects whole messages from the lock. */
+  function reader(characteristic) {
+    const pieces = []
+    let deliver
+    const messages = []
+    characteristic.addEventListener('characteristicvaluechanged', () => {
+      const data = new Uint8Array(characteristic.value.buffer.slice(0))
+      pieces.push(data.subarray(1))
+      if (data[0] & MORE) return
+      messages.push({ kind: data[0], size: pieces.splice(0).reduce((sum, p) => sum + p.length, 0) })
+      deliver?.()
+    })
+    return () => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('no answer within 10 seconds')), 10_000)
+      deliver = () => {
+        if (!messages.length) return
+        clearTimeout(timer)
+        deliver = undefined
+        resolve(messages.shift())
+      }
+      deliver()
+    })
+  }
+
+  async function write(characteristic, kind, message, withResponse) {
+    // Browsers don't show the negotiated size. 244 bytes is what the board accepts at most.
+    const size = 243
+    for (let at = 0; at < message.length; at += size) {
+      const part = message.subarray(at, at + size)
+      const last = at + size >= message.length
+      const piece = Uint8Array.of(last ? kind : kind | MORE, ...part)
+      if (withResponse) await characteristic.writeValueWithResponse(piece)
+      else await characteristic.writeValueWithoutResponse(piece)
+    }
+  }
+
+  async function connection(device, hello, prove, withResponse) {
+    const start = performance.now()
+    const gatt = await device.gatt.connect()
+    try {
+      const service = await gatt.getPrimaryService(SERVICE)
+      const toLock = await service.getCharacteristic(TO_LOCK)
+      const fromLock = await service.getCharacteristic(FROM_LOCK)
+      const next = reader(fromLock)
+      await fromLock.startNotifications()
+      const ready = performance.now()
+      await write(toLock, 1, hello, withResponse)
+      const reply = await next()
+      if (reply.kind !== 2 || reply.size !== REPLY_SIZE) throw new Error('the reply has the wrong size')
+      const replied = performance.now()
+      await write(toLock, 3, prove, withResponse)
+      const accepted = await next()
+      if (accepted.kind !== 4) throw new Error('the board refused the signatures')
+      const end = performance.now()
+      return { connect: ready - start, hello: replied - ready, prove: end - replied, total: end - start }
+    } finally {
+      device.gatt.disconnect()
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
+  }
+
+  document.querySelector('#run').addEventListener('click', async () => {
+    try {
+      const hello = await file('hello.bin')
+      const prove = new Uint8Array(3389)
+      prove.set(await file('phone_mldsa_signature.bin'))
+      prove.set(await file('phone_p256_signature.bin'), 3309)
+      const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] })
+      for (const withResponse of [true, false]) {
+        const name = withResponse ? 'write' : 'write without response'
+        const totals = []
+        for (let round = 1; round <= ROUNDS / 2; round++) {
+          const t = await connection(device, hello, prove, withResponse)
+          totals.push(t.total)
+          log(`${name} ${round}: connect ${t.connect.toFixed(0)} ms, hello and reply ${t.hello.toFixed(0)} ms, signatures ${t.prove.toFixed(0)} ms, total ${t.total.toFixed(0)} ms`)
+        }
+        log(`RESULT ${name}: median ${median(totals).toFixed(0)} ms, slowest ${Math.max(...totals).toFixed(0)} ms`)
+      }
+    } catch (error) {
+      log(`RESULT: FAIL, ${error.message}`)
+    }
+  })
+</script>
+</html>

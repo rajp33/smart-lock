@@ -6,6 +6,9 @@
 
 extern crate alloc;
 
+mod kem;
+
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -13,7 +16,6 @@ use clatter::bytearray::ByteArray;
 use clatter::crypto::cipher::AesGcm;
 use clatter::crypto::dh::X25519;
 use clatter::crypto::hash::Sha256;
-use clatter::crypto::kem::rust_crypto_ml_kem::MlKem768;
 use clatter::handshakepattern::noise_hybrid_nk_psk2;
 use clatter::traits::{Dh, Handshaker, Kem, Rng};
 use clatter::transportstate::TransportState;
@@ -21,6 +23,8 @@ use clatter::{HybridHandshakeCore, HybridHandshakeParams, KeyPair};
 use ml_dsa::{MlDsa65, Signature as MlDsaSignature, VerifyingKey as MlDsaKey};
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature as P256Signature, VerifyingKey as P256Key};
+
+pub use kem::MlKem768;
 
 /// Length of the phone id carried in the hello.
 pub const PHONE_ID_LEN: usize = 8;
@@ -116,12 +120,35 @@ pub fn lock_handshake<R: Rng>(
 }
 
 /// Check the phone's ML-DSA-65 signature.
+///
+/// Each step has a stack frame of its own, so their stack space doesn't add up.
 pub fn check_ml_dsa(key: &[u8], message: &[u8], signature: &[u8]) -> Result<(), Refused> {
-    let key = key.try_into().map_err(|_| Refused::MlDsa)?;
+    let signature = decode_ml_dsa_signature(signature)?;
+    let key = decode_ml_dsa_key(key)?;
+    verify_ml_dsa(&key, message, &signature)
+}
+
+#[inline(never)]
+fn decode_ml_dsa_signature(signature: &[u8]) -> Result<Box<MlDsaSignature<MlDsa65>>, Refused> {
     let signature = signature.try_into().map_err(|_| Refused::MlDsa)?;
-    let key = MlDsaKey::<MlDsa65>::decode(key);
-    let signature = MlDsaSignature::<MlDsa65>::decode(signature).ok_or(Refused::MlDsa)?;
-    if key.verify_with_context(message, b"", &signature) {
+    MlDsaSignature::decode(signature)
+        .map(Box::new)
+        .ok_or(Refused::MlDsa)
+}
+
+#[inline(never)]
+fn decode_ml_dsa_key(key: &[u8]) -> Result<Box<MlDsaKey<MlDsa65>>, Refused> {
+    let key = key.try_into().map_err(|_| Refused::MlDsa)?;
+    Ok(Box::new(MlDsaKey::decode(key)))
+}
+
+#[inline(never)]
+fn verify_ml_dsa(
+    key: &MlDsaKey<MlDsa65>,
+    message: &[u8],
+    signature: &MlDsaSignature<MlDsa65>,
+) -> Result<(), Refused> {
+    if key.verify_with_context(message, b"", signature) {
         Ok(())
     } else {
         Err(Refused::MlDsa)

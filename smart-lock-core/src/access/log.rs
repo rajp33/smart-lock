@@ -82,12 +82,12 @@ pub fn describe<S: RecordStore>(record: &Record, access: &Access<S>, now_ms: u64
 mod tests {
     use super::*;
     use crate::access::storage::StorageKey;
-    use crate::access::testing::{TestRng, TestStore};
+    use crate::access::testing::{self, TestRng, TestStore};
     use crate::permission::PhoneId;
 
     #[test]
     fn test_events_are_described_in_words() {
-        let access = Access::load(
+        let access = testing::load(
             TestStore::default(),
             StorageKey::DEVELOPMENT,
             &mut TestRng::default(),

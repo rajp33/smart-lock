@@ -12,9 +12,10 @@ use p256::ecdsa::signature::Signer;
 use rand_chacha::ChaCha20Rng;
 use rand_core::{RngCore, SeedableRng};
 
-use super::crypto::{PhoneKeys, Secret};
+use super::crypto::{LockKeys, PhoneKeys, Secret};
 use super::handshake::{NewPhone, Platform};
-use super::storage::{RecordStore, StoreError};
+use super::phones::Access;
+use super::storage::{RecordStore, StorageKey, StoreError};
 use crate::permission::PhoneId;
 
 /// Repeatable random numbers, different for every instance.
@@ -177,4 +178,14 @@ impl RecordStore for TestStore {
         flash.records.remove(&slot);
         Ok(())
     }
+}
+
+/// Load a lock, with new keys if it is empty.
+pub fn load(
+    mut store: TestStore,
+    storage_key: StorageKey,
+    rng: &mut TestRng,
+) -> Result<Access<TestStore>, StoreError> {
+    let new_keys = Access::needs_keys(&mut store)?.then(|| LockKeys::generate(rng).unwrap());
+    Access::load(store, storage_key, new_keys, rng)
 }

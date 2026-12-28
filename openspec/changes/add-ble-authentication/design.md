@@ -56,11 +56,19 @@ For the passkey, the lock checks the challenge, the website's address, that the 
 | To lock | `c275b3a7-4aeb-4042-8393-bf288f73925f` | Write |
 | From lock | `ee8d4c6f-1c23-4e72-a829-d77853079987` | Notify |
 
-Each write or notification starts with one byte: the message type and whether more pieces follow. Inside the encryption, commands stay JSON, so the existing `Lock`, `Unlock` and `GetStatus` parsing carries over.
+The advertisement carries one byte of manufacturer data under company number `0xFFFF`, set aside for tests. Its lowest bit is set while a new phone can pair.
+
+The radio can advertise one thing at a time. While no home is paired, Matter and the phones take turns of 3 seconds, and a home app that connects keeps its turn until it leaves.
+
+Each write or notification starts with one byte: the message type and whether more pieces follow. Inside the encryption, commands stay JSON. `smart-lock-core/src/access/request.rs` lists them.
 
 ### Where the code lives
 
 `smart-lock-core` holds the handshake, message pieces, phone list, roles, pairing window, tokens and storage records, all without hardware. `firmware` supplies the radio, random numbers, time and flash. Random keys are made only after a radio is on, because the chip's generator is truly random only then.
+
+### Flash
+
+The lock's record and its 16 phone records each have two 4 KB sectors in a partition named `phones` (`firmware/partitions.csv`). A new record goes into the sector that isn't in use, and counts only once its header is written, which happens last. The default Matter storage has only 24 KB, too little for 16 phones with ML-DSA keys.
 
 ### Memory and timing
 

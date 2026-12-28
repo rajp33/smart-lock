@@ -126,14 +126,14 @@ Build with `bench-assumed-position` until the thumb-turn switches are fitted, an
 1. Power the board on. The servo must not move.
 2. Press the button briefly. The first press locks, because the position is unknown. The next press unlocks.
 3. Press twice quickly. The second press is refused as busy, and the first move finishes.
-4. Hold the button for 4 seconds and release it. The servo must not move.
+4. Hold the button for 4 seconds and release it. The light pulses blue for a minute, and the servo must not move.
 
 ### Matter Checklist
 
 Install and show the log, from `firmware/`:
 
 ```bash
-cargo run --release --no-default-features --features matter,bench-assumed-position
+cargo run --release --features matter,bench-assumed-position
 ```
 
 1. The log shows this lock's own pairing code and QR code. Save a copy for the label.
@@ -145,21 +145,19 @@ cargo run --release --no-default-features --features matter,bench-assumed-positi
 7. Copy the last `MEMORY` line.
 8. Hold the button for 10 seconds. The servo must not move. After the restart, the log shows the same pairing code as before.
 
-### BLE GATT Hardware Checklist
+### Phones Checklist
 
-The BLE implementation is development-only and unauthenticated. Test with an isolated lock mechanism: any nearby client can currently write lock/unlock commands.
+Keep the servo off any lock. Use the test tool in `lock-client/` on a Mac or Linux computer with Bluetooth. `cargo run -- help` lists its commands.
 
-Using a BLE inspection client such as nRF Connect:
-
-1. Confirm an advertisement named `SmartLock-XXXX` exposes service `12345678-1234-1234-1234-123456789abc`.
-2. Connect and enumerate Status (`12345678-1234-1234-1234-123456789001`), Command (`12345678-1234-1234-1234-123456789002`), Response (`12345678-1234-1234-1234-123456789003`), and Logs (`12345678-1234-1234-1234-123456789004`).
-3. Negotiate a larger ATT MTU before testing longer JSON or notifications. Commands must use one normal write; prepared/execute long writes are deliberately rejected.
-4. Read Status, then subscribe to Status and Response notifications.
-5. Write `{"cmd":"GetStatus"}` and confirm Response contains valid JSON. With the mechanism made safe, separately test `{"cmd":"Lock"}` and `{"cmd":"Unlock"}`.
-6. Verify status notifications after state changes, clean reconnect after client disconnect, the five-minute idle timeout, and long-press connection override.
-7. Record results explicitly. Until this checklist is completed on physical hardware, compilation and host transport tests do not establish BLE interoperability.
-
-The full UUID and response contract is recorded in `openspec/changes/add-ble-gatt-service/specs/firmware-ble-gatt/spec.md`.
+1. Erase the flash, install the firmware and copy the setup code from the log.
+2. Hold the button for 3 seconds and release it. The light pulses blue. Run `pair <setup code>`.
+3. Run `status`, `lock` and `unlock`. The servo must move once for each.
+4. Run `invite member`, and pair a second identity with `--as second pair <invite>`. Then run `phones`, `rename` and `remove`.
+5. Run `attack`. Every attack must be refused, and `status` must still work afterwards.
+6. Press the button while a phone connects. The servo must start at once.
+7. Pull the power during `pair` and during `rename`. After the restart, `status` must work, or the phone must be asked to pair again.
+8. Hold the button for 10 seconds. The servo must not move, and `status` must then be refused.
+9. Copy the last `MEMORY` line. At least 30,000 bytes of heap must have stayed free.
 
 ## Development Workflow
 
@@ -286,14 +284,14 @@ cargo test --all-features --package smart-lock-core --no-fail-fast
 cd firmware
 cargo build --release
 cargo clippy -- -D warnings
-cargo clippy --no-default-features --features matter -- -D warnings
+cargo clippy --features matter -- -D warnings
 ```
 
 The CI firmware size budget sums the ELF `text` and initialized `data` load footprint. It does not use the debug ELF's on-disk byte count, which includes debug and symbol metadata that is not flashed. Zero-initialized `bss` is RAM usage and is also excluded from the flash budget.
 
 ## Current Hardware Baseline
 
-The GPIO0 button-to-GPIO22 servo lock/unlock path has been verified on ESP32-C6 hardware. BLE discovery, status, notifications, reconnect, the five-minute idle timeout, lock/unlock commands with servo movement, and the three-second button override have also been verified there. The DW3000 UWB module is detected, but ranging, NFC, and LED behavior still require their own hardware verification; successful compilation is not evidence that those integrations work electrically.
+The GPIO0 button-to-GPIO22 servo lock/unlock path has been verified on ESP32-C6 hardware. The Bluetooth service for phones, including pairing and unlocking, has not run on hardware yet. The DW3000 UWB module is detected, but ranging, NFC, and LED behavior still require their own hardware verification; successful compilation is not evidence that those integrations work electrically.
 
 ## Resources
 

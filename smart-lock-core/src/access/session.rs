@@ -69,6 +69,7 @@ enum Work {
         pending: Pending,
         sealed: Vec<u8>,
     },
+    MakeKeys,
     Check {
         passkey: Passkey,
         challenge: [u8; 32],
@@ -83,12 +84,30 @@ enum Outcome {
     Hello(Option<(Vec<u8>, Pending)>),
     Proof(Option<Channel>),
     Enrollment(Option<(Channel, NewPhone)>),
+    MakeKeys(Option<LockKeys>),
     Check(bool),
+}
+
+impl Done {
+    /// The result of [`Job::make_keys`].
+    pub fn into_keys(self) -> Option<LockKeys> {
+        match self.0 {
+            Outcome::MakeKeys(keys) => keys,
+            Outcome::Hello(_) | Outcome::Proof(_) | Outcome::Enrollment(_) | Outcome::Check(_) => {
+                None
+            }
+        }
+    }
 }
 
 impl Job {
     fn new(work: Work) -> Self {
         Self(Box::new(work))
+    }
+
+    /// Make the lock's own keys, at its first start.
+    pub fn make_keys() -> Self {
+        Self::new(Work::MakeKeys)
     }
 
     /// Do the work.
@@ -107,6 +126,7 @@ impl Job {
             Work::Enrollment { pending, sealed } => {
                 Outcome::Enrollment(check_enrollment(pending, &sealed))
             }
+            Work::MakeKeys => Outcome::MakeKeys(LockKeys::generate(&mut R::default())),
             Work::Check {
                 passkey,
                 challenge,
@@ -628,7 +648,7 @@ mod tests {
     use crate::access::passkey::tests as passkeys;
     use crate::access::phones::MAX_PHONES;
     use crate::access::storage::StorageKey;
-    use crate::access::testing::{TestPhone, TestRng, TestStore};
+    use crate::access::testing::{self, TestPhone, TestRng, TestStore};
     use crate::permission::{Action as Move, Enrollment, MAX_REQUEST_AGE_MS};
     use proptest::prelude::*;
     use serde_json::{Value, json};
@@ -636,7 +656,7 @@ mod tests {
     type Lock = Access<TestStore>;
 
     fn lock() -> Lock {
-        Access::load(
+        testing::load(
             TestStore::default(),
             StorageKey::DEVELOPMENT,
             &mut TestRng::default(),

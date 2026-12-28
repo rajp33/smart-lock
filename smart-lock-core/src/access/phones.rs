@@ -4,7 +4,6 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use clatter::traits::Rng;
 use rand_core::CryptoRngCore;
 use zeroize::Zeroizing;
 
@@ -110,16 +109,22 @@ pub struct Access<S> {
 }
 
 impl<S: RecordStore> Access<S> {
-    /// Load everything, or make new keys and a setup code on an empty lock.
+    /// Whether the lock is empty, so that [`load`](Self::load) needs new keys.
+    pub fn needs_keys(store: &mut S) -> Result<bool, StoreError> {
+        Ok(store.read(LOCK_SLOT)?.is_none())
+    }
+
+    /// Load everything. An empty lock gets `new_keys` and a new setup code.
     ///
     /// `rng` must be truly random, which on the chip needs a radio to be on.
     ///
     /// If the lock's own record is damaged this fails, and Bluetooth must stay
     /// off. A damaged phone record only locks out that phone.
-    pub fn load<R: Rng>(
+    pub fn load(
         mut store: S,
         storage_key: StorageKey,
-        rng: &mut R,
+        new_keys: Option<LockKeys>,
+        rng: &mut impl CryptoRngCore,
     ) -> Result<Self, StoreError> {
         let (keys, setup_code, epoch) = match store.read(LOCK_SLOT)? {
             Some(record) => {
@@ -127,7 +132,7 @@ impl<S: RecordStore> Access<S> {
                 decode_lock(&saved).ok_or(StoreError::Damaged)?
             }
             None => {
-                let keys = LockKeys::generate(rng).ok_or(StoreError::Unavailable)?;
+                let keys = new_keys.ok_or(StoreError::Unavailable)?;
                 // Random, so phones left over from an earlier lock record stay out.
                 (keys, Secret::random(rng), rng.next_u32())
             }
@@ -537,10 +542,10 @@ fn decode_phone(mut saved: &[u8], epoch: u32) -> Option<(Phone, PhoneKeys)> {
 mod tests {
     use super::*;
     use crate::access::passkey::tests as passkeys;
-    use crate::access::testing::{TestPhone, TestRng, TestStore};
+    use crate::access::testing::{self, TestPhone, TestRng, TestStore};
 
     fn load(store: &TestStore) -> Access<TestStore> {
-        Access::load(
+        testing::load(
             store.clone(),
             StorageKey::DEVELOPMENT,
             &mut TestRng::default(),
@@ -812,7 +817,7 @@ mod tests {
         let store = TestStore::default();
         store.lose_power_after(0);
         let rng = &mut TestRng::default();
-        assert!(Access::load(store.clone(), StorageKey::DEVELOPMENT, rng).is_err());
+        assert!(testing::load(store.clone(), StorageKey::DEVELOPMENT, rng).is_err());
         store.restore_power();
         let code = load(&store).setup_code();
         assert_eq!(load(&store).setup_code(), code);
@@ -836,7 +841,7 @@ mod tests {
         let store = TestStore::default();
         add_owner(&mut load(&store), 1, 0);
         store.damage(LOCK_SLOT);
-        let result = Access::load(
+        let result = testing::load(
             store.clone(),
             StorageKey::DEVELOPMENT,
             &mut TestRng::default(),

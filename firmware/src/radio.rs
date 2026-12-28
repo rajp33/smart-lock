@@ -79,7 +79,10 @@ pub async fn run(registry: &'static ComponentRegistry, peripherals: RadioPeriphe
     });
 
     let flash = SharedFlash::new(peripherals.flash);
-    let phones = flash.and_then(|flash| Phones::load(registry, flash));
+    let phones = match flash {
+        Some(flash) => Phones::load(registry, flash).await,
+        None => None,
+    };
     let phones = phones.as_ref();
     let air = Air::new();
     let serve = pin!(async {

@@ -18,8 +18,9 @@ use static_cell::{ConstStaticCell, StaticCell};
 use crate::random::ChipRng;
 use crate::stack_usage;
 
-/// The largest calculation needs about 44 KB.
-pub const STACK_SIZE: usize = 52 * 1024;
+/// The largest calculation, checking an ML-DSA signature, needs 46 to 54 KB.
+/// It depends on how the compiler arranges it.
+pub const STACK_SIZE: usize = 60 * 1024;
 
 static STACK: ConstStaticCell<Stack<STACK_SIZE>> = ConstStaticCell::new(Stack::new());
 static EXECUTOR: StaticCell<Executor> = StaticCell::new();

@@ -17,6 +17,7 @@ use embassy_time::{Duration, Instant, Timer};
 use smart_lock_core::access::crypto::PairingCode;
 use smart_lock_core::access::flash::{FlashRecords, size_for};
 use smart_lock_core::access::phones::{Access, MAX_PHONES};
+use smart_lock_core::access::session::Job;
 use smart_lock_core::access::storage::StorageKey;
 use trouble_host::prelude::{DefaultPacketPool, HostResources};
 
@@ -101,15 +102,27 @@ impl Phones {
     ///
     /// Bluetooth must be on, so that the random numbers are good. `None` means
     /// that phones can't be used. The button and Matter don't depend on them.
-    pub fn load(registry: &'static ComponentRegistry, flash: SharedFlash) -> Option<Self> {
+    pub async fn load(registry: &'static ComponentRegistry, flash: SharedFlash) -> Option<Self> {
         const {
             assert!(
                 size_for(1 + MAX_PHONES) == 0x22000,
                 "partitions.csv must match"
             )
         };
-        let records = FlashRecords::new(flash.partition(flash::PHONES)?);
-        match Access::load(records, StorageKey::DEVELOPMENT, &mut ChipRng) {
+        let mut records = FlashRecords::new(flash.partition(flash::PHONES)?);
+        let loaded = match Access::needs_keys(&mut records) {
+            Ok(needs_keys) => {
+                let new_keys = if needs_keys {
+                    info!("PHONES: first start, making this lock's keys");
+                    calculate::run(Job::make_keys()).await.into_keys()
+                } else {
+                    None
+                };
+                Access::load(records, StorageKey::DEVELOPMENT, new_keys, &mut ChipRng)
+            }
+            Err(reason) => Err(reason),
+        };
+        match loaded {
             Ok(access) => Some(Self {
                 registry,
                 access: RefCell::new(access),

@@ -6,7 +6,7 @@ Raj approves the proposal before task 1.1, and each install on the board.
 
 ## 1. Check that everything fits together
 
-- [ ] 1.1 Move unused stack to the heap in the firmware, and split the handshake into smaller steps
+- [x] 1.1 Move unused stack to the heap in the firmware, and split the handshake into smaller steps
 - [ ] 1.2 Run the handshake on the board beside Matter, Wi-Fi and Bluetooth, and record the free memory
 - [ ] 1.3 Time an everyday connection over Bluetooth from Chrome on a Mac, including about 8 KB of messages
 - [ ] 1.4 Stop and report to Raj if the memory limit in `design.md` isn't met after its listed steps
@@ -24,13 +24,13 @@ Raj approves the proposal before task 1.1, and each install on the board.
 
 ## 3. Firmware
 
-- [ ] 3.1 Add `trouble-host` 0.8 with the adapter proved in the Matter light test, and check `cargo deny`
-- [ ] 3.2 Add flash storage and first-start key creation, with the fixed development key
-- [ ] 3.3 Add the service, three connections and the connection limits
-- [ ] 3.4 Run the calculations in their own lower-priority thread
-- [ ] 3.5 Add the 3-second pairing hold and extend the 10-second reset
-- [ ] 3.6 Remove the open service and `vendor/bleps`, and their CI steps
-- [ ] 3.7 Share one Bluetooth server between Matter pairing and this service
+- [x] 3.1 Add `trouble-host` 0.8 with the adapter proved in the Matter light test, and check `cargo deny`
+- [x] 3.2 Add flash storage and first-start key creation, with the fixed development key
+- [x] 3.3 Add the service, three connections and the connection limits
+- [x] 3.4 Run the calculations in their own lower-priority thread
+- [x] 3.5 Add the 3-second pairing hold and extend the 10-second reset
+- [x] 3.6 Remove the open service and `vendor/bleps`, and their CI steps
+- [x] 3.7 Share one Bluetooth server between Matter pairing and this service
 
 ## 4. Mac test tool
 

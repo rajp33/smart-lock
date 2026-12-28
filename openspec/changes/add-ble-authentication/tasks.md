@@ -13,14 +13,14 @@ Raj approves the proposal before task 1.1, and each install on the board.
 
 ## 2. Shared code in `smart-lock-core`
 
-- [ ] 2.1 Add the handshake and session, checked against published ML-KEM and ML-DSA examples
-- [ ] 2.2 Add message types, splitting into pieces and size limits
-- [ ] 2.3 Add the phone list, roles, pairing window and invites
-- [ ] 2.4 Add unlock tokens and the passkey check
-- [ ] 2.5 Add storage records with a version, integrity check and safe replacement
-- [ ] 2.6 Add enrolled phones as a source in the shared permission check
-- [ ] 2.7 Add a test for every scenario in `phone-access` and `lock-storage` that needs no hardware
-- [ ] 2.8 Run damaged and random messages through the message parser
+- [x] 2.1 Add the handshake and session, checked against published ML-KEM and ML-DSA examples
+- [x] 2.2 Add message types, splitting into pieces and size limits
+- [x] 2.3 Add the phone list, roles, pairing window and invites
+- [x] 2.4 Add unlock tokens and the passkey check
+- [x] 2.5 Add storage records with a version, integrity check and safe replacement
+- [x] 2.6 Add enrolled phones as a source in the shared permission check
+- [x] 2.7 Add a test for every scenario in `phone-access` and `lock-storage` that needs no hardware
+- [x] 2.8 Run damaged and random messages through the message parser
 
 ## 3. Firmware
 

@@ -5,6 +5,11 @@
 //! This library contains the hardware-agnostic business logic for the smart lock.
 //! It can be tested with standard Rust unit tests and used in the embedded firmware.
 
+#[cfg(feature = "access")]
+extern crate alloc;
+
+#[cfg(feature = "access")]
+pub mod access;
 pub mod ble;
 pub mod component;
 pub mod controller;

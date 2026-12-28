@@ -39,7 +39,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 /// Rounds to run with both radios on.
 const ROUNDS: u32 = 20;
 /// How far below the current stack pointer to look for stack use.
-const STACK_WINDOW: usize = 64 * 1024;
+const STACK_WINDOW: usize = 160 * 1024;
 /// Kept clear at the bottom of the stack, where esp-hal places its guard word.
 const STACK_MARGIN: usize = 256;
 const PAINT: u32 = 0xA5A5_5A5A;
@@ -236,6 +236,12 @@ fn report(label: &str, costs: &[Cost; 3]) {
         .iter()
         .zip(costs)
     {
+        if cost.stack + 8 >= STACK_WINDOW {
+            warn!(
+                "{} filled the whole stack window, so its figure is a minimum",
+                name
+            );
+        }
         info!(
             "{}: {}: {} us, stack {} bytes, heap {} bytes",
             label, name, cost.micros, cost.stack, cost.heap

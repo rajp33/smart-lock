@@ -14,11 +14,11 @@ Raj approves the proposal before task 1.1, and each install on the board.
 
 ## 2. Move the current firmware onto the rules
 
-- [ ] 2.1 Make the servo reachable only through the controller
-- [ ] 2.2 Send the button and the existing Bluetooth commands through the check
-- [ ] 2.3 Remove the start-up movement
-- [ ] 2.4 Add the position-switch inputs and the `bench-assumed-position` feature
-- [ ] 2.5 Board test of the default build: button, Bluetooth commands, no movement at power-on
+- [x] 2.1 Make the servo reachable only through the controller
+- [x] 2.2 Send the button and the existing Bluetooth commands through the check
+- [x] 2.3 Remove the start-up movement
+- [x] 2.4 Add the position-switch inputs and the `bench-assumed-position` feature
+- [ ] 2.5 Board test of the default build with `bench-assumed-position`, since no switches are fitted: button, Bluetooth commands, no movement at power-on
 
 ## 3. Matter
 

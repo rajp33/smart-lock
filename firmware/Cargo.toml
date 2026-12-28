@@ -9,6 +9,11 @@ version      = "0.1.0"
 name = "smart-lock"
 path = "./src/bin/main.rs"
 
+[features]
+# Assume the lock reached its target when a move ends, because no position
+# switches are fitted. For the bench only, never on a door.
+bench-assumed-position = []
+
 [dependencies]
 # Core business logic (hardware-agnostic, testable with normal unit tests)
 smart-lock-core = { path = "../smart-lock-core", features = ["defmt", "protocol"] }

@@ -6,6 +6,7 @@
 - `rs-matter` provides the Matter message types for a door lock but no lock behavior, so we write it.
 - The Bluetooth authentication design asks for one shared permission check: each feature proves identity its own way, then asks the same check. This change creates it.
 - The planned hardware has two Hall switches on the thumb turn, on GPIO20 and GPIO21. They aren't fitted yet.
+- The servo library sends the servo to its center as soon as it is set up, so leaving out the start-up command isn't enough to keep the lock still. The firmware drives the output itself and sends nothing before the first allowed request. It also stops the pulses after each move.
 
 ## Goals / Non-Goals
 
@@ -51,6 +52,9 @@ Everyone in the Apple Home with control of accessories can unlock. The lock sees
 | Off | On | Unlocked |
 | Off | Off | Between |
 | On | On | Fault, reported as unknown |
+| Missing on either line | | Unknown |
+
+The lock reads each line with a weak pull in both directions. A connected switch holds its level, and a line that follows the pull has no switch. This needs a switch that drives the line both ways: a push-pull output, or a resistor of about 10 kOhm to 3.3 V at the switch.
 
 A reading must hold for 50 ms before it counts. A move has 2 seconds to be confirmed. Both are starting values to tune on the hardware.
 

@@ -3,21 +3,48 @@
 /// How long a switch reading must hold before it counts.
 pub const DEBOUNCE_MS: u64 = 50;
 
+/// What one switch line shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum SwitchLine {
+    /// The switch sees its magnet.
+    On,
+    /// The switch is connected and sees no magnet.
+    Off,
+    /// Nothing drives the line: the switch or its wire is missing.
+    Disconnected,
+}
+
+impl SwitchLine {
+    /// Read an active-low line from its level under each internal pull.
+    ///
+    /// A connected switch holds its level against both pulls. A line that
+    /// follows the pull has nothing connected to it.
+    pub const fn from_levels(high_with_pull_up: bool, high_with_pull_down: bool) -> Self {
+        match (high_with_pull_up, high_with_pull_down) {
+            (false, false) => SwitchLine::On,
+            (true, true) => SwitchLine::Off,
+            // The second case is a line that changed between the two reads.
+            (true, false) | (false, true) => SwitchLine::Disconnected,
+        }
+    }
+}
+
 /// One raw reading of the two thumb-turn switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct SwitchReading {
-    /// The switch at the locked end is on.
-    pub locked: bool,
-    /// The switch at the unlocked end is on.
-    pub unlocked: bool,
+    /// The switch at the locked end.
+    pub locked: SwitchLine,
+    /// The switch at the unlocked end.
+    pub unlocked: SwitchLine,
 }
 
 /// Where the thumb turn is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Position {
-    /// No switches are fitted, or they contradict each other.
+    /// A switch is missing, or the two contradict each other.
     #[default]
     Unknown,
     /// Fully locked.
@@ -41,11 +68,13 @@ impl Position {
 impl From<SwitchReading> for Position {
     fn from(reading: SwitchReading) -> Self {
         match (reading.locked, reading.unlocked) {
-            (true, false) => Position::Locked,
-            (false, true) => Position::Unlocked,
-            (false, false) => Position::Between,
+            (SwitchLine::On, SwitchLine::Off) => Position::Locked,
+            (SwitchLine::Off, SwitchLine::On) => Position::Unlocked,
+            (SwitchLine::Off, SwitchLine::Off) => Position::Between,
             // Both ends at once is impossible, so a switch or wire has failed.
-            (true, true) => Position::Unknown,
+            (SwitchLine::On, SwitchLine::On)
+            | (SwitchLine::Disconnected, _)
+            | (_, SwitchLine::Disconnected) => Position::Unknown,
         }
     }
 }
@@ -92,20 +121,20 @@ mod tests {
     use super::*;
 
     const LOCKED: SwitchReading = SwitchReading {
-        locked: true,
-        unlocked: false,
+        locked: SwitchLine::On,
+        unlocked: SwitchLine::Off,
     };
     const UNLOCKED: SwitchReading = SwitchReading {
-        locked: false,
-        unlocked: true,
+        locked: SwitchLine::Off,
+        unlocked: SwitchLine::On,
     };
     const NEITHER: SwitchReading = SwitchReading {
-        locked: false,
-        unlocked: false,
+        locked: SwitchLine::Off,
+        unlocked: SwitchLine::Off,
     };
     const BOTH: SwitchReading = SwitchReading {
-        locked: true,
-        unlocked: true,
+        locked: SwitchLine::On,
+        unlocked: SwitchLine::On,
     };
 
     #[test]
@@ -114,6 +143,33 @@ mod tests {
         assert_eq!(Position::from(UNLOCKED), Position::Unlocked);
         assert_eq!(Position::from(NEITHER), Position::Between);
         assert_eq!(Position::from(BOTH), Position::Unknown);
+    }
+
+    #[test]
+    fn test_disconnected_switch_is_never_a_position() {
+        for other in [SwitchLine::On, SwitchLine::Off, SwitchLine::Disconnected] {
+            for (locked, unlocked) in [
+                (SwitchLine::Disconnected, other),
+                (other, SwitchLine::Disconnected),
+            ] {
+                let reading = SwitchReading { locked, unlocked };
+                assert_eq!(Position::from(reading), Position::Unknown);
+            }
+        }
+    }
+
+    #[test]
+    fn test_line_that_follows_the_pull_is_disconnected() {
+        assert_eq!(SwitchLine::from_levels(false, false), SwitchLine::On);
+        assert_eq!(SwitchLine::from_levels(true, true), SwitchLine::Off);
+        assert_eq!(
+            SwitchLine::from_levels(true, false),
+            SwitchLine::Disconnected
+        );
+        assert_eq!(
+            SwitchLine::from_levels(false, true),
+            SwitchLine::Disconnected
+        );
     }
 
     #[test]

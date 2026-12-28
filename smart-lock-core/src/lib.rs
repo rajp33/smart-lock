@@ -19,5 +19,5 @@ pub use component::{ComponentId, ComponentStatus, LedStatus, Rgb};
 pub use controller::{Accepted, Cause, LockController, LockEvent, LockStatus, Sensing};
 pub use lock_state::{LockCommand, LockState};
 pub use permission::{Action, DenyReason, Enrollment, Request, Requester};
-pub use position::{Position, PositionFilter, SwitchReading};
+pub use position::{Position, PositionFilter, SwitchLine, SwitchReading};
 pub use protocol::{Command, ErrorCode, ProtocolError, Response};

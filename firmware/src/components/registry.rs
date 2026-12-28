@@ -78,17 +78,20 @@ impl ComponentRegistry {
         });
     }
 
-    /// Update the authoritative runtime lock state.
-    pub fn update_lock_state(&self, state: LockState) {
+    /// Copy in the lock controller's state. Returns whether it changed.
+    pub(super) fn update_lock_state(&self, state: LockState) -> bool {
         self.snapshot.lock(|cell| {
             let mut snapshot = cell.borrow_mut();
-            if snapshot.lock_state != state {
+            let changed = snapshot.lock_state != state;
+            if changed {
                 snapshot.lock_state = state;
                 snapshot.revision = snapshot.revision.wrapping_add(1);
             }
-        });
+            changed
+        })
     }
 
+    /// The lock state last published by the lock controller.
     pub fn lock_state(&self) -> LockState {
         self.snapshot.lock(|cell| cell.borrow().lock_state)
     }

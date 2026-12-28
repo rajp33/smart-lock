@@ -23,9 +23,11 @@ use esp_radio::wifi::WifiController;
 use smart_lock::components::{
     ComponentRegistry,
     button::{button_task, probe_button},
-    led::{StatusIndication, led_task, probe_led, show_status_with_fallback},
+    led::{led_task, probe_led},
+    lock::{lock_task, show_current_status},
     nfc::{nfc_task, probe_nfc},
-    servo::{probe_servo, servo_task},
+    position::PositionSwitches,
+    servo::probe_servo,
     uwb::{probe_uwb, uwb_task},
 };
 use smart_lock_core::ComponentId;
@@ -184,9 +186,9 @@ async fn main(spawner: Spawner) -> ! {
     if let Some(handle) = led_handle {
         spawn(&spawner, led_task(registry, handle));
     }
-    if let Some(handle) = servo_handle {
-        spawn(&spawner, servo_task(registry, handle));
-    }
+    // Thumb-turn switches: GPIO20 at the locked end, GPIO21 at the unlocked end
+    let switches = PositionSwitches::new(peripherals.GPIO20, peripherals.GPIO21);
+    spawn(&spawner, lock_task(registry, servo_handle, switches));
     if let Some(handle) = nfc_handle {
         spawn(&spawner, nfc_task(registry, handle));
     }
@@ -209,10 +211,10 @@ async fn main(spawner: Spawner) -> ! {
         status.uwb
     );
 
-    // Position is not known until the servo task's startup movement settles.
-    show_status_with_fallback(registry, StatusIndication::Processing);
+    // The servo doesn't move at start-up. The position comes from the switches.
+    show_current_status(registry);
 
-    info!("Initialization complete. Press button to toggle lock.");
+    info!("Initialization complete. Press button to lock or unlock.");
 
     // Main loop - just keep alive, button task handles lock toggling
     loop {

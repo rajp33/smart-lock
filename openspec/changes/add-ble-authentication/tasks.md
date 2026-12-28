@@ -34,8 +34,8 @@ Raj approves the proposal before task 1.1, and each install on the board.
 
 ## 4. Mac test tool
 
-- [ ] 4.1 Add a small command-line client that pairs, locks, unlocks and manages phones
-- [ ] 4.2 Add the attacks: unknown phone, wrong code, used invite, replay, delay, damaged and oversized messages, silent client
+- [x] 4.1 Add a small command-line client that pairs, locks, unlocks and manages phones
+- [x] 4.2 Add the attacks: unknown phone, wrong code, used invite, replay, delay, damaged and oversized messages, silent client
 
 ## 5. Board test (servo unloaded)
 

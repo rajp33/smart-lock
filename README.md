@@ -7,6 +7,7 @@ Experimental ESP32-C6 smart-lock firmware with a hardware-agnostic Rust core and
 ```
 smart-lock/
 ├── firmware/              # ESP32-C6 embedded firmware (Rust, no_std)
+├── lock-client/           # Command-line test phone, with attacks (Rust)
 ├── companion-app/         # Tauri configuration app (Rust + Svelte)
 ├── openspec/             # Design documents and specifications
 └── Cargo.toml            # Workspace root

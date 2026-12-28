@@ -47,6 +47,26 @@ jobs:
       - name: Test core library
         run: cargo test --all-features --package smart-lock-core --no-fail-fast
 
+  lock-client-checks:
+    name: Bluetooth Test Tool
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install --yes libdbus-1-dev pkg-config
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+      - name: Lint
+        run: cargo clippy --package lock-client --all-targets -- -D warnings
+      - name: Try the attacks against a simulated lock
+        run: cargo test --package lock-client
+
   tauri-checks:
     name: Tauri Backend
     runs-on: ubuntu-latest

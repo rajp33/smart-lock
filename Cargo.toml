@@ -2,7 +2,9 @@
 resolver = "2"
 members = [
     "firmware",
-    "companion-app/src-tauri", "smart-lock-core",
+    "companion-app/src-tauri",
+    "lock-client",
+    "smart-lock-core",
 ]
 exclude = ["matter-light-test"]
 

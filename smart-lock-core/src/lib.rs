@@ -7,10 +7,17 @@
 
 pub mod ble;
 pub mod component;
+pub mod controller;
 pub mod lock_state;
+pub mod matter;
+pub mod permission;
+pub mod position;
 pub mod protocol;
 
 // Re-export main types
 pub use component::{ComponentId, ComponentStatus, LedStatus, Rgb};
+pub use controller::{Accepted, Cause, LockController, LockEvent, LockStatus, Sensing};
 pub use lock_state::{LockCommand, LockState};
+pub use permission::{Action, DenyReason, Enrollment, Request, Requester};
+pub use position::{Position, PositionFilter, SwitchLine, SwitchReading};
 pub use protocol::{Command, ErrorCode, ProtocolError, Response};

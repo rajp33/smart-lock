@@ -8,11 +8,11 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::gpio::{Input, InputConfig, Pull};
-use smart_lock_core::{ComponentId, LockState};
+use smart_lock_core::{ComponentId, Requester};
 
 use super::ComponentRegistry;
 use super::led::{StatusIndication, show_status_with_fallback};
-use super::servo::{request_lock, request_unlock};
+use super::lock::{button_action, request, show_current_status};
 
 /// Fired once for each button long press. BLE may use this as a local,
 /// physical override request while a client is connected.
@@ -59,7 +59,7 @@ pub fn probe_button(pin: impl esp_hal::gpio::InputPin + 'static) -> Option<Butto
 /// This task polls the button at 20ms intervals for debouncing and detects
 /// press, release, and long-press events.
 ///
-/// Short press: Toggle lock state
+/// Short press: Unlock if known to be locked, otherwise lock
 /// Long press (3s): Signal a local override to the BLE connection task.
 #[embassy_executor::task]
 pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHandle) {
@@ -90,22 +90,11 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
                 info!("Button released after {}ms", duration_ms);
 
                 // Short press (< 3s): toggle lock state
-                if !long_press_fired {
-                    match registry.lock_state() {
-                        LockState::Locked => {
-                            info!("Button: requesting unlock");
-                            if request_unlock(registry).is_err() {
-                                info!("Button: unlock request not accepted");
-                            }
-                        }
-                        LockState::Unlocked => {
-                            info!("Button: requesting lock");
-                            if request_lock(registry).is_err() {
-                                info!("Button: lock request not accepted");
-                            }
-                        }
-                        _ => info!("Button: lock is busy; press ignored"),
-                    }
+                if long_press_fired {
+                    show_current_status(registry);
+                } else {
+                    // A refusal is logged by the lock.
+                    let _ = request(registry, Requester::Button, button_action());
                 }
             }
             press_start = None;

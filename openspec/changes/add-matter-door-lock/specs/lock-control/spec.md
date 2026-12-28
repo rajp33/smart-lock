@@ -29,8 +29,17 @@ The check SHALL decide from the request's source, identity, action and age, and 
 - **THEN** the check SHALL deny it
 
 #### Scenario: Late request
-- **WHEN** a request has waited more than 3 seconds
+- **WHEN** more than 3 seconds have passed since the request's start time
 - **THEN** the check SHALL deny it
+
+#### Scenario: Start time
+- **WHEN** a source can prove an earlier start than arrival, such as when the lock issued a one-use token
+- **THEN** the age SHALL count from that start
+- **AND** otherwise from when the lock received the request
+
+#### Scenario: Identity removed while connected
+- **WHEN** a phone or home proved its identity and was then removed, and asks over a connection that is still open
+- **THEN** the check SHALL look up the identity again when it decides, and deny the request
 
 #### Scenario: Request while moving
 - **WHEN** a request arrives while the lock is moving
@@ -38,9 +47,9 @@ The check SHALL decide from the request's source, identity, action and age, and 
 - **AND** the current movement SHALL continue
 
 #### Scenario: Remote operation turned off
-- **WHEN** the lock is in the "no remote operation" mode and a remote source asks to lock or unlock
+- **WHEN** the lock is in the "no remote operation" mode and a home app asks to lock or unlock over Matter
 - **THEN** the check SHALL deny it
-- **AND** the inside button SHALL still work
+- **AND** the inside button and sources next to the door, such as a phone on Bluetooth, SHALL still work
 
 #### Scenario: Reset in progress
 - **WHEN** a request arrives while the lock is erasing its pairings

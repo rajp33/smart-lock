@@ -32,14 +32,14 @@ The controller publishes the position. Matter, the LED and later the app only re
 
 They have no hardware dependency, so every rule is unit tested. `firmware` only translates: Matter commands and button presses in, servo movements and switch readings out.
 
-A request carries its source, who asked, the action and when it arrived. The answer is allow, or deny with a reason. Bluetooth and phone keys add a source later without changing the rules for others.
+A request carries its source, who asked, the action and its start time. The start is arrival for Matter and the button. Bluetooth will use the moment the lock issued its one-use token, because a request can be held back over the air. The check looks up whether the identity is still enrolled each time it decides. The answer is allow, or deny with a reason. Bluetooth and phone keys add a source later without changing the rules for others.
 
 ### Matter decides who, the check decides whether
 
 Matter already authenticates the home and checks its access level. The shared check then applies the lock's own rules. Two of them close gaps that Matter alone leaves:
 
 - **No lock control during pairing.** A pairing session has full rights before any home is added, so anyone holding the setup code could unlock without joining. The check refuses requests that don't come from a paired home.
-- **No late unlocks.** A request that waited more than 3 seconds is dropped. That matches the 3-second limit in the Bluetooth design.
+- **No late unlocks.** A request more than 3 seconds old is dropped. That matches the 3-second limit in the Bluetooth design.
 
 Everyone in the Apple Home with control of accessories can unlock. The lock sees the home, not which person asked.
 
@@ -72,7 +72,7 @@ Matter's pairing Bluetooth stops after pairing, which is `rs-matter`'s default. 
 
 The simplest valid Matter lock: lock, unlock, state, and the events below. No PINs, users, schedules, or unlock-with-timeout. Unlock-with-timeout is left out because it locks again by itself, which is unsafe without a door sensor.
 
-Matter also requires a "no remote operation" mode. When a home app sets it, the check refuses Matter lock and unlock, and the button still works. The setting is kept over a power cut.
+Matter also requires a "no remote operation" mode. When a home app sets it, the check refuses Matter lock and unlock, and the button still works. A phone on Bluetooth isn't affected, because it is next to the door. The setting is kept over a power cut.
 
 `rs-matter-embassy` drops events by default, so the build turns on its event buffer.
 

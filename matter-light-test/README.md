@@ -7,7 +7,7 @@ A bench test for the ESP32-C6: a pretend light that joins Apple Home over Wi-Fi 
 - It uses Matter's public test identity and a public pairing code. Never use it on a real lock.
 - It is a separate Cargo workspace, so its unreleased dependencies stay out of the lock's `Cargo.lock`. CI and `cargo deny` don't cover it.
 
-Status: it builds and passes clippy. It has not been run on a board yet.
+Status: run on the ESP32-C6 board on 2026-12-28. Results are at the end.
 
 ## Install
 
@@ -66,5 +66,21 @@ The lock firmware is back when its log appears. Unplug USB before you reconnect 
 | Reconnects after a power cut and a router restart | Yes, without pairing again |
 | Program size | 2,066,832 bytes when built on 2026-12-28 (`llvm-size`, text + data). Fits twice in 8 MB, but nearly fills the lock firmware's 2,097,152-byte CI limit on its own |
 | Free memory | At least 60 KB for the lock, plus about 90 KB for the planned Bluetooth handshake |
+
+## Results, 2026-12-28
+
+Run with an iPhone on iOS 27 and the Apple TV on.
+
+| Check | Result |
+| --- | --- |
+| Pairs with Apple Home over Wi-Fi | Passed, in about 11 seconds |
+| Switches from Apple Home | Passed, 7 switches logged |
+| Reconnects after a power cut | Passed, without pairing again |
+| Reconnects after a router restart | Not tested |
+| Pairs or works without the Apple TV | Not tested |
+| Free heap (of 100 KB) | 26,588 bytes at the lowest, during pairing; about 50,000 once paired, with Bluetooth off |
+| Main stack never used | 165,864 of 180,448 bytes |
+
+The heap alone is too small for the planned Bluetooth handshake. The unused stack is RAM a later build could give to the heap, so there is room, but that hasn't been tried.
 
 Adapted from the `light_wifi_persistent` example in [rs-matter-embassy](https://github.com/sysgrok/rs-matter-embassy) (MIT OR Apache-2.0).

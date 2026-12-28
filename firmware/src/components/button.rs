@@ -14,12 +14,12 @@ use super::ComponentRegistry;
 use super::led::{StatusIndication, show_status_with_fallback};
 use super::lock::{NobodyEnrolled, button_action, request, show_current_status};
 
-/// Fired once for each button long press. BLE may use this as a local,
-/// physical override request while a client is connected.
-pub static BUTTON_LONG_PRESS_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// Fired when the button is released after a hold of 3 to 10 seconds. Opens
+/// pairing for phones.
+pub static BUTTON_PAIRING_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// Fired once when the button has been held for 10 seconds.
-#[cfg(feature = "matter")]
+/// Fired once when the button has been held for 10 seconds. Forgets all phones
+/// and homes.
 pub static BUTTON_RESET_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Handle for an initialized button.
@@ -64,8 +64,8 @@ pub fn probe_button(pin: impl esp_hal::gpio::InputPin + 'static) -> Option<Butto
 /// press, release, and long-press events.
 ///
 /// Short press: Unlock if known to be locked, otherwise lock
-/// Long press (3s): Signal a local override to the BLE connection task.
-/// Reset hold (10s): Forget all paired homes, in Matter builds.
+/// Long press (3s): On release, disconnect all phones and open pairing
+/// Reset hold (10s): Forget all phones and paired homes
 #[embassy_executor::task]
 pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHandle) {
     info!("Button task started");
@@ -74,11 +74,9 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
     let mut was_pressed = false;
     let mut press_start: Option<Instant> = None;
     let mut long_press_fired = false;
-    #[cfg(feature = "matter")]
     let mut reset_fired = false;
     const DEBOUNCE_MS: u64 = 20;
     const LONG_PRESS_MS: u64 = 3000;
-    #[cfg(feature = "matter")]
     const RESET_MS: u64 = 10_000;
 
     loop {
@@ -91,10 +89,7 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
             // Button just pressed
             press_start = Some(Instant::now());
             long_press_fired = false;
-            #[cfg(feature = "matter")]
-            {
-                reset_fired = false;
-            }
+            reset_fired = false;
             info!("Button pressed");
         } else if !is_pressed && was_pressed {
             // Button just released
@@ -103,8 +98,11 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
                 info!("Button released after {}ms", duration_ms);
 
                 // Short press (< 3s): toggle lock state
-                if long_press_fired {
+                if reset_fired {
+                    // The lock restarts by itself.
+                } else if long_press_fired {
                     show_current_status(registry);
+                    BUTTON_PAIRING_SIGNAL.signal(());
                 } else {
                     // A refusal is logged by the lock.
                     let _ = request(
@@ -123,11 +121,9 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
         {
             info!("Button long press detected!");
             long_press_fired = true;
-            BUTTON_LONG_PRESS_SIGNAL.signal(());
             show_status_with_fallback(registry, StatusIndication::Processing);
         }
 
-        #[cfg(feature = "matter")]
         if is_pressed
             && !reset_fired
             && press_start.is_some_and(|start| start.elapsed().as_millis() >= RESET_MS)

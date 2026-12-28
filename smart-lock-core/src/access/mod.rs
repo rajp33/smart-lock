@@ -12,7 +12,9 @@
 //! - [`storage`] protects the saved records
 
 pub mod crypto;
+pub mod flash;
 pub mod handshake;
+pub mod log;
 pub mod message;
 pub mod passkey;
 pub mod phones;

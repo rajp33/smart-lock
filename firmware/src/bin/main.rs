@@ -19,10 +19,6 @@ use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
-#[cfg(feature = "open-bluetooth")]
-use esp_radio::ble::controller::BleConnector;
-#[cfg(feature = "open-bluetooth")]
-use esp_radio::wifi::WifiController;
 use smart_lock::components::{
     ComponentRegistry,
     button::{button_task, probe_button},
@@ -43,14 +39,16 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     esp_hal::system::software_reset()
 }
 
-extern crate alloc;
-
 // This creates a default app-descriptor required by the esp-idf bootloader.
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// Heap of Matter builds, besides the memory taken over from the bootloader.
-#[cfg(feature = "matter")]
-const MATTER_HEAP: usize = 136 * 1024;
+/// Heap besides the memory taken over from the bootloader. What is left of the
+/// memory becomes the main stack.
+const EXTRA_HEAP: usize = if cfg!(feature = "matter") {
+    96 * 1024
+} else {
+    64 * 1024
+};
 
 // Static storage for the component registry
 static REGISTRY: StaticCell<ComponentRegistry> = StaticCell::new();
@@ -73,26 +71,15 @@ fn spawn<S>(spawner: &Spawner, task: Result<SpawnToken<S>, SpawnError>) {
 #[esp_rtos::main]
 async fn main(spawner: Spawner) -> ! {
     // SAFETY: first thing on the main stack, before the scheduler starts.
-    #[cfg(feature = "matter")]
-    unsafe {
-        smart_lock::stack_usage::paint()
-    };
-    #[cfg(not(feature = "matter"))]
-    rtt_target::rtt_init_defmt!();
+    unsafe { smart_lock::stack_usage::paint() };
     // Large enough to hold the pairing QR code, which is logged in one burst.
-    #[cfg(feature = "matter")]
     rtt_target::rtt_init_defmt!(rtt_target::ChannelMode::NoBlockSkip, 4096);
 
     let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
     let peripherals = esp_hal::init(config);
 
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 65536);
-    // COEX needs more RAM - so we've added some more
-    #[cfg(not(feature = "matter"))]
-    esp_alloc::heap_allocator!(size: 64 * 1024);
-    // Matter leaves most of the main stack unused, so the heap takes that memory.
-    #[cfg(feature = "matter")]
-    esp_alloc::heap_allocator!(size: MATTER_HEAP);
+    esp_alloc::heap_allocator!(size: EXTRA_HEAP);
 
     // Initialize esp-rtos and Embassy time driver
     let timg0 = TimerGroup::new(peripherals.TIMG0);
@@ -102,18 +89,6 @@ async fn main(spawner: Spawner) -> ! {
 
     // Give the scheduler time to fully initialize
     Timer::after(Duration::from_millis(100)).await;
-
-    #[cfg(feature = "open-bluetooth")]
-    let (_wifi_controller, connector) = {
-        info!("About to initialize WiFi controller...");
-        let wifi_controller = WifiController::new(peripherals.WIFI, Default::default())
-            .expect("Failed to initialize Wi-Fi controller");
-        info!("About to initialize BLE connector...");
-        let connector = BleConnector::new(peripherals.BT, Default::default())
-            .expect("Failed to initialize BLE connector");
-        info!("WiFi and BLE fully initialized!");
-        (wifi_controller, connector)
-    };
 
     // Initialize component registry
     let registry = REGISTRY.init(ComponentRegistry::new());
@@ -216,12 +191,6 @@ async fn main(spawner: Spawner) -> ! {
     if let Some(handle) = uwb_handle {
         spawn(&spawner, uwb_task(registry, handle));
     }
-    #[cfg(feature = "open-bluetooth")]
-    spawn(
-        &spawner,
-        smart_lock::ble::ble_gatt_task(registry, connector),
-    );
-
     // Log component summary
     let status = registry.status();
     info!(
@@ -238,10 +207,10 @@ async fn main(spawner: Spawner) -> ! {
 
     info!("Initialization complete. Press button to lock or unlock.");
 
-    #[cfg(feature = "matter")]
-    smart_lock::matter::run(
+    smart_lock::radio::run(
         registry,
-        smart_lock::matter::MatterPeripherals {
+        smart_lock::radio::RadioPeripherals {
+            #[cfg(feature = "matter")]
             wifi: peripherals.WIFI,
             bt: peripherals.BT,
             flash: peripherals.FLASH,
@@ -249,11 +218,5 @@ async fn main(spawner: Spawner) -> ! {
             adc1: peripherals.ADC1,
         },
     )
-    .await;
-
-    // Main loop - just keep alive, button task handles lock toggling
-    #[cfg(not(feature = "matter"))]
-    loop {
-        Timer::after(Duration::from_secs(60)).await;
-    }
+    .await
 }

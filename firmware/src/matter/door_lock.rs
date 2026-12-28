@@ -59,7 +59,7 @@ impl Enrollment for PairedHomes<'_> {
                 self.0
                     .with_state(|state| state.fabrics.get(fabric).is_some())
             }),
-            Requester::Button | Requester::MatterPairing | Requester::OpenBluetooth => false,
+            Requester::Button | Requester::MatterPairing | Requester::Phone(_) => false,
         }
     }
 }
@@ -322,9 +322,7 @@ fn home(cause: Cause) -> (Nullable<u8>, Nullable<u64>) {
         Cause::Requested(Requester::MatterHome { fabric, node }) => {
             (Nullable::some(fabric), Nullable::some(node))
         }
-        Cause::Requested(
-            Requester::Button | Requester::MatterPairing | Requester::OpenBluetooth,
-        )
+        Cause::Requested(Requester::Button | Requester::MatterPairing | Requester::Phone(_))
         | Cause::Manual => (Nullable::none(), Nullable::none()),
     }
 }

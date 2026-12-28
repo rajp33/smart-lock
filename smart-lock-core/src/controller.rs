@@ -110,7 +110,6 @@ struct Movement {
 #[derive(Debug)]
 pub struct LockController {
     sensing: Sensing,
-    open_bluetooth: bool,
     servo_ready: bool,
     remote_allowed: bool,
     resetting: bool,
@@ -123,13 +122,9 @@ pub struct LockController {
 
 impl LockController {
     /// Create a controller. It never asks for a movement by itself.
-    ///
-    /// `open_bluetooth` must be true only in development builds that contain
-    /// the unauthenticated Bluetooth service.
-    pub const fn new(sensing: Sensing, open_bluetooth: bool) -> Self {
+    pub const fn new(sensing: Sensing) -> Self {
         Self {
             sensing,
-            open_bluetooth,
             servo_ready: false,
             remote_allowed: true,
             resetting: false,
@@ -179,7 +174,6 @@ impl LockController {
             resetting: self.resetting,
             remote_allowed: self.remote_allowed,
             servo_ready: self.servo_ready,
-            open_bluetooth: self.open_bluetooth,
         };
         let Request {
             requester, action, ..
@@ -395,7 +389,7 @@ mod tests {
     const HOME: Requester = Requester::MatterHome { fabric: 1, node: 7 };
 
     fn controller(sensing: Sensing, start: Position) -> LockController {
-        let mut lock = LockController::new(sensing, false);
+        let mut lock = LockController::new(sensing);
         lock.set_servo_ready();
         lock.position_changed(start, 0);
         lock
@@ -519,7 +513,7 @@ mod tests {
 
     #[test]
     fn test_start_up_never_moves_or_reports_an_operation() {
-        let mut lock = LockController::new(Sensing::Switches, false);
+        let mut lock = LockController::new(Sensing::Switches);
         lock.set_servo_ready();
         assert_eq!(lock.status(), LockStatus::Unknown);
         assert_eq!(lock.tick(60_000), None);

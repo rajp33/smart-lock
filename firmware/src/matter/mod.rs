@@ -1,24 +1,23 @@
 //! Apple Home and other Matter apps, over Wi-Fi.
 //!
-//! Bluetooth is only used to pair. Everything that could move the lock goes
+//! Matter uses Bluetooth only to pair. Everything that could move the lock goes
 //! through [`crate::components::lock`], like the button does.
 
 mod door_lock;
+mod turns;
 
 use core::pin::pin;
 
 use defmt::{error, info, warn};
 use embassy_embedded_hal::adapter::BlockingAsync;
-use embassy_futures::select::{Either, Either3, select3};
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
-use esp_bootloader_esp_idf::partitions::{
-    DataPartitionSubType, Error as PartitionError, PARTITION_TABLE_MAX_LEN, PartitionType,
-    read_partition_table,
-};
-use esp_hal::Blocking;
-use esp_hal::flash::Flash;
-use esp_hal::peripherals::{ADC1, BT, FLASH, RNG, WIFI};
-use esp_hal::rng::{Trng, TrngSource};
+use embedded_storage::nor_flash::ReadNorFlash;
+use esp_hal::peripherals::WIFI;
+use esp_hal::rng::Trng;
+use esp_radio::wifi::{ControllerConfig, Interface};
+use rs_matter_embassy::ble::{TroubleBtpGattService, TroubleBtpGattServiceContext};
+use rs_matter_embassy::enet::EnetLegacyDriver;
 use rs_matter_embassy::enet::net::StaticPool;
 use rs_matter_embassy::matter::crypto::{Crypto, default_crypto};
 use rs_matter_embassy::matter::dm::clusters::basic_info::BasicInfoConfig;
@@ -37,14 +36,21 @@ use rs_matter_embassy::persist::SeqMapKvBlobStore;
 use rs_matter_embassy::rand::reseeding_csprng;
 use rs_matter_embassy::stack::MatterStack;
 use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
-use rs_matter_embassy::wireless::esp::EspWifiRadio;
-use rs_matter_embassy::wireless::{EmbassyWifi, EmbassyWifiNetwork};
+use rs_matter_embassy::wifi::esp::EspWifiController;
+use rs_matter_embassy::wireless::esp::create_wifi_controller;
+use rs_matter_embassy::wireless::{
+    EmbassyWifi, EmbassyWifiNetwork, PreexistingGatt, PreexistingWifiRadio,
+};
 use smart_lock_core::SetupCode;
 use static_cell::{ConstStaticCell, StaticCell};
+use trouble_host::prelude::{Controller, DefaultPacketPool, Stack};
 
-use crate::components::button::BUTTON_RESET_SIGNAL;
 use crate::components::{ComponentRegistry, lock};
+use crate::flash::{self, SharedFlash};
+use crate::phones::{Air, Phones};
+use crate::radio::reset_requested;
 use door_lock::DoorLockHandler;
+use turns::TakingTurns;
 
 /// Memory for the futures `rs-matter-stack` creates while running. Same as in
 /// the Matter light test.
@@ -61,9 +67,6 @@ const SETUP_CODE_BUFFER: usize = 64;
 
 /// Wait before restarting after Matter stopped with an error.
 const RESTART_DELAY: Duration = Duration::from_secs(10);
-
-/// How often free memory is logged.
-const MEMORY_LOG_INTERVAL: Duration = Duration::from_secs(10);
 
 const PRODUCT_NAME: &str = if lock::BENCH_BUILD {
     "Bench lock"
@@ -103,44 +106,38 @@ static POOL: ConstStaticCell<StaticPool> = ConstStaticCell::new(StaticPool::new(
 /// The Matter stack is too large for the program stack, so it lives here.
 static STACK: StaticCell<MatterStack<BUMP_SIZE, EmbassyWifiNetwork>> = StaticCell::new();
 
-/// The chip parts that Matter needs.
-pub struct MatterPeripherals {
-    /// Wi-Fi radio.
-    pub wifi: WIFI<'static>,
-    /// Bluetooth radio, for pairing.
-    pub bt: BT<'static>,
-    /// Flash, for pairings and the setup code.
-    pub flash: FLASH<'static>,
-    /// Random number generator.
-    pub rng: RNG<'static>,
-    /// Converter whose noise feeds the random number generator.
-    pub adc1: ADC1<'static>,
-}
+/// The state of Matter's Bluetooth pairing service.
+static PAIRING: ConstStaticCell<TroubleBtpGattServiceContext> =
+    ConstStaticCell::new(TroubleBtpGattServiceContext::new());
 
-/// Run Matter until the button reset or an error, then restart the chip.
+/// Run Matter over Wi-Fi, with pairing over the Bluetooth stack that the phones
+/// use too.
 ///
-/// The button and the servo have their own tasks and don't depend on this. If
-/// Matter can't start, this waits instead of restarting, so they keep working.
+/// Returns when the lock must restart: after the button reset, which also
+/// forgets the phones, or some time after an error. If Matter can't start, this
+/// only waits for the button reset, so that everything else keeps working.
 #[allow(
     clippy::large_stack_frames,
     reason = "sets up the whole stack once, on the main task"
 )]
-pub async fn run(registry: &'static ComponentRegistry, peripherals: MatterPeripherals) -> ! {
-    // The true random source must stay alive while the crypto provider uses it.
-    let _trng_source = TrngSource::new(peripherals.rng, peripherals.adc1);
+pub async fn run<C: Controller>(
+    registry: &'static ComponentRegistry,
+    wifi: WIFI<'static>,
+    flash: SharedFlash,
+    ble: &Stack<'_, C, DefaultPacketPool>,
+    air: &Air,
+    phones: Option<&Phones>,
+) {
     let trng = Trng::try_new().expect("random source is running");
-
-    let mut flash = match Flash::new(peripherals.flash, Default::default()) {
-        Ok(flash) => flash,
-        Err(error) => without_matter(&error).await,
-    };
-    let mut store = match open_store(&mut flash) {
-        Ok(store) => store,
-        Err(error) => without_matter(&error).await,
+    let Some(mut store) = open_store(flash) else {
+        return reset_requested(phones).await;
     };
     let setup_code = match load_or_create_setup_code(&mut store, &trng) {
         Ok(code) => code,
-        Err(error) => without_matter(&error).await,
+        Err(error) => {
+            error!("Matter can't start: {}", defmt::Debug2Format(&error));
+            return reset_requested(phones).await;
+        }
     };
 
     let stack = STACK.uninit().init_with(MatterStack::init(
@@ -191,21 +188,36 @@ pub async fn run(registry: &'static ComponentRegistry, peripherals: MatterPeriph
     // Opens pairing, and prints the setup code, only while no home is paired.
     let started = stack.startup(&crypto, &mut store).await;
 
-    let outcome = if let Err(error) = started {
+    if let Err(error) = started {
         error!(
             "Matter can't read its saved homes. Hold the button for 10 s to erase them: {}",
             defmt::Debug2Format(&error)
         );
-        BUTTON_RESET_SIGNAL.wait().await;
-        Either::Second(())
+        reset_requested(phones).await;
     } else {
+        let wifi = match create_wifi_controller(wifi, ControllerConfig::default(), true) {
+            Ok(wifi) => wifi,
+            Err(error) => {
+                error!("Wi-Fi can't start: {}", defmt::Debug2Format(&error));
+                return Timer::after(RESTART_DELAY).await;
+            }
+        };
+        let pairing = TakingTurns::new(
+            TroubleBtpGattService::new(ble.peripheral(), PAIRING.take()),
+            air,
+            || ble.connections().count() > phones.map_or(0, Phones::connected),
+        );
         let kv = stack.matter().kv(&mut store);
         let mut matter = pin!(stack.run_wifi(
             EmbassyWifi::new(
-                EspWifiRadio::new(peripherals.wifi, peripherals.bt),
+                PreexistingWifiRadio::new(
+                    EnetLegacyDriver::new(Interface::station()),
+                    EspWifiController::new(wifi),
+                    PreexistingGatt(pairing),
+                ),
                 POOL.take(),
                 weak_rand,
-                true, // Use a random Bluetooth address
+                false, // Unused: the caller has made the Bluetooth stack
                 stack,
             ),
             &crypto,
@@ -213,41 +225,16 @@ pub async fn run(registry: &'static ComponentRegistry, peripherals: MatterPeriph
             &kv,
             (),
         ));
-        match select3(&mut matter, BUTTON_RESET_SIGNAL.wait(), log_free_memory()).await {
-            Either3::First(result) => Either::First(result),
-            Either3::Second(()) => Either::Second(()),
-            Either3::Third(never) => never,
-        }
-    };
-
-    match outcome {
-        Either::First(result) => {
+        if let Either::First(result) = select(&mut matter, reset_requested(phones)).await {
             error!("Matter stopped: {}", defmt::Debug2Format(&result));
-            Timer::after(RESTART_DELAY).await;
-        }
-        Either::Second(()) => {
-            warn!("Button reset: forgetting all homes");
-            lock::begin_reset();
-            if let Err(error) = stack.reset(&crypto, (NODE, &handler), store).await {
-                error!("Reset failed: {}", defmt::Debug2Format(&error));
-            }
+            return Timer::after(RESTART_DELAY).await;
         }
     }
-    // Let a movement that is under way finish before the restart cuts it off.
-    while lock::is_moving() {
-        Timer::after_millis(20).await;
-    }
-    warn!("Restarting");
-    esp_hal::system::software_reset()
-}
 
-/// Report why Matter can't run, and leave the button and servo to their tasks.
-async fn without_matter(error: &impl core::fmt::Debug) -> ! {
-    error!(
-        "Matter can't start. Only the button works: {}",
-        defmt::Debug2Format(error)
-    );
-    core::future::pending().await
+    warn!("Forgetting all homes");
+    if let Err(error) = stack.reset(&crypto, (NODE, &handler), store).await {
+        error!("Reset failed: {}", defmt::Debug2Format(&error));
+    }
 }
 
 /// Read the saved setup code, or make one on the first start.
@@ -276,35 +263,12 @@ fn load_or_create_setup_code(
     Ok(code)
 }
 
-/// Opens Matter's storage in the flash partition set aside for settings (NVS).
-fn open_store<'a>(
-    flash: &'a mut Flash<'static, Blocking>,
-) -> Result<impl KvBlobStore + 'a, PartitionError> {
-    let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
-    let table = read_partition_table(flash, &mut buf)?;
-    let nvs = table
-        .find_partition(PartitionType::Data(DataPartitionSubType::Nvs))?
-        .ok_or(PartitionError::Invalid)?;
-    let len = nvs.len();
-    let region = nvs.as_flash_region(flash)?;
-    Ok(SeqMapKvBlobStore::new(BlockingAsync::new(region), 0..len))
-}
-
-/// Logs free heap and never-used main stack. Never returns.
-async fn log_free_memory() -> ! {
-    let mut lowest = usize::MAX;
-    loop {
-        for _ in 0..MEMORY_LOG_INTERVAL.as_millis() / 100 {
-            lowest = lowest.min(esp_alloc::HEAP.free());
-            Timer::after_millis(100).await;
-        }
-        let (stack_size, stack_unused) = crate::stack_usage::usage();
-        info!(
-            "MEMORY: heap free {} now, {} at the lowest; main stack never used {} of {}",
-            esp_alloc::HEAP.free(),
-            lowest,
-            stack_unused,
-            stack_size
-        );
-    }
+/// Opens Matter's storage in the flash partition set aside for settings.
+fn open_store(flash: SharedFlash) -> Option<impl KvBlobStore> {
+    let partition = flash.partition(flash::MATTER)?;
+    let len = partition.capacity() as u32;
+    Some(SeqMapKvBlobStore::new(
+        BlockingAsync::new(partition),
+        0..len,
+    ))
 }

@@ -15,8 +15,8 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use smart_lock_core::{
-    Accepted, Action, DenyReason, Enrollment, LockController, LockEvent, LockStatus,
-    PositionFilter, Request, Requester, Sensing,
+    Accepted, Action, DenyReason, Enrollment, HISTORY_LEN, LockController, LockEvent, LockStatus,
+    PositionFilter, Record, Request, Requester, Sensing,
 };
 
 use super::ComponentRegistry;
@@ -39,10 +39,7 @@ const SENSING: Sensing = if BENCH_BUILD {
 };
 
 static CONTROLLER: Mutex<CriticalSectionRawMutex, RefCell<LockController>> =
-    Mutex::new(RefCell::new(LockController::new(
-        SENSING,
-        cfg!(feature = "open-bluetooth"),
-    )));
+    Mutex::new(RefCell::new(LockController::new(SENSING)));
 
 /// The status and jam flag last shown, to notice a change.
 static SHOWN: Mutex<CriticalSectionRawMutex, Cell<(LockStatus, bool)>> =
@@ -60,7 +57,7 @@ pub static STATUS_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// requests while the lock moves, so one slot is enough.
 static MOVE: Signal<CriticalSectionRawMutex, Action> = Signal::new();
 
-/// For sources that have nobody to enroll: the button and open Bluetooth.
+/// For the button, which has nobody to enroll.
 pub struct NobodyEnrolled;
 
 impl Enrollment for NobodyEnrolled {
@@ -69,22 +66,34 @@ impl Enrollment for NobodyEnrolled {
     }
 }
 
-/// Ask to lock or unlock. This is the only way to move the lock.
-///
-/// Returns before the movement finishes. `enrollment` is asked, at the moment
-/// of the decision, whether `requester` may still use the lock.
+/// Ask to lock or unlock, starting now. See [`submit`].
 pub fn request(
     registry: &ComponentRegistry,
     requester: Requester,
     action: Action,
     enrollment: &impl Enrollment,
 ) -> Result<Accepted, DenyReason> {
-    let now_ms = Instant::now().as_millis();
     let request = Request {
         requester,
         action,
-        started_ms: now_ms,
+        started_ms: Instant::now().as_millis(),
     };
+    submit(registry, request, enrollment)
+}
+
+/// Ask to lock or unlock. This is the only way to move the lock.
+///
+/// Returns before the movement finishes. `enrollment` is asked, at the moment
+/// of the decision, whether the requester may still use the lock.
+pub fn submit(
+    registry: &ComponentRegistry,
+    request: Request,
+    enrollment: &impl Enrollment,
+) -> Result<Accepted, DenyReason> {
+    let now_ms = Instant::now().as_millis();
+    let Request {
+        requester, action, ..
+    } = request;
     let result = CONTROLLER.lock(|cell| {
         cell.borrow_mut()
             .request(request, now_ms, enrollment)
@@ -159,6 +168,23 @@ fn report(event: LockEvent) {
 /// The state to report to home apps.
 pub fn status() -> LockStatus {
     CONTROLLER.lock(|cell| cell.borrow().status())
+}
+
+/// The state to show on phones, and whether the last movement failed.
+pub fn status_and_jam() -> (LockStatus, bool) {
+    CONTROLLER.lock(|cell| {
+        let controller = cell.borrow();
+        (controller.status(), controller.is_jammed())
+    })
+}
+
+/// What happened lately, oldest first.
+pub fn history() -> [Option<Record>; HISTORY_LEN] {
+    CONTROLLER.lock(|cell| {
+        let controller = cell.borrow();
+        let mut records = controller.history().copied();
+        core::array::from_fn(|_| records.next())
+    })
 }
 
 /// Whether a movement is in progress.

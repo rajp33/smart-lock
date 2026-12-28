@@ -477,10 +477,7 @@ impl<S: RecordStore> Enrollment for Access<S> {
     fn is_enrolled(&self, requester: Requester) -> bool {
         match requester {
             Requester::Phone(id) => self.phone(id).is_some(),
-            Requester::Button
-            | Requester::MatterHome { .. }
-            | Requester::MatterPairing
-            | Requester::OpenBluetooth => false,
+            Requester::Button | Requester::MatterHome { .. } | Requester::MatterPairing => false,
         }
     }
 }

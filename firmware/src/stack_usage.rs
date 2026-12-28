@@ -57,3 +57,36 @@ pub fn usage() -> (usize, usize) {
     }
     (start - end, word as usize - end)
 }
+
+/// Lowest address of a thread's stack that is painted. The scheduler keeps a
+/// guard word below it.
+const fn thread_bottom(stack: usize) -> usize {
+    stack + GUARD_BYTES
+}
+
+/// Fills the unused part of the calling thread's stack with a known value.
+///
+/// # Safety
+///
+/// `stack` must be the lowest address of the stack this is called on.
+#[inline(never)]
+pub unsafe fn paint_thread(stack: usize) {
+    let marker = 0u32;
+    let top = (&raw const marker as usize - FRAME_MARGIN_BYTES) & !3;
+    let mut word = thread_bottom(stack);
+    while word < top {
+        // Nothing below the current frame is live, as the stack grows down.
+        unsafe { (word as *mut u32).write_volatile(PAINT) };
+        word += 4;
+    }
+}
+
+/// Returns the bytes of a thread's stack that were never used.
+pub fn thread_never_used(stack: usize, size: usize) -> usize {
+    let mut word = thread_bottom(stack);
+    // Reads stay inside the stack, which is always mapped.
+    while word < stack + size && unsafe { (word as *const u32).read_volatile() } == PAINT {
+        word += 4;
+    }
+    word - stack
+}

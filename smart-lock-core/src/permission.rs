@@ -38,8 +38,6 @@ pub enum Requester {
     MatterPairing,
     /// A phone in an accepted Bluetooth session.
     Phone(PhoneId),
-    /// The development Bluetooth service, which has no authentication.
-    OpenBluetooth,
 }
 
 /// A request to move the lock.
@@ -98,8 +96,6 @@ pub struct Conditions {
     pub remote_allowed: bool,
     /// The servo is available.
     pub servo_ready: bool,
-    /// This is a development build with the open Bluetooth service.
-    pub open_bluetooth: bool,
 }
 
 /// Decide whether `request` may move the lock now.
@@ -123,12 +119,6 @@ pub fn check(
         Requester::Phone(_) => {
             if !enrollment.is_enrolled(request.requester) {
                 return Err(DenyReason::NotEnrolled);
-            }
-            false
-        }
-        Requester::OpenBluetooth => {
-            if !conditions.open_bluetooth {
-                return Err(DenyReason::NotProven);
             }
             false
         }
@@ -164,7 +154,7 @@ mod tests {
             match requester {
                 Requester::MatterHome { fabric, .. } => self.0.contains(&fabric),
                 Requester::Phone(id) => id == PHONE,
-                Requester::Button | Requester::MatterPairing | Requester::OpenBluetooth => false,
+                Requester::Button | Requester::MatterPairing => false,
             }
         }
     }
@@ -177,7 +167,6 @@ mod tests {
         resetting: false,
         remote_allowed: true,
         servo_ready: true,
-        open_bluetooth: false,
     };
 
     fn ask(requester: Requester, conditions: Conditions) -> Result<(), DenyReason> {
@@ -214,19 +203,6 @@ mod tests {
         assert_eq!(ask(Requester::Phone(PHONE), READY), Ok(()));
         let removed = Requester::Phone(PhoneId([2; 8]));
         assert_eq!(ask(removed, READY), Err(DenyReason::NotEnrolled));
-    }
-
-    #[test]
-    fn test_open_bluetooth_needs_a_development_build() {
-        assert_eq!(
-            ask(Requester::OpenBluetooth, READY),
-            Err(DenyReason::NotProven)
-        );
-        let development = Conditions {
-            open_bluetooth: true,
-            ..READY
-        };
-        assert_eq!(ask(Requester::OpenBluetooth, development), Ok(()));
     }
 
     #[test]
@@ -271,12 +247,10 @@ mod tests {
     fn test_remote_off_blocks_home_apps_only() {
         let remote_off = Conditions {
             remote_allowed: false,
-            open_bluetooth: true,
             ..READY
         };
         assert_eq!(ask(HOME, remote_off), Err(DenyReason::RemoteOff));
         assert_eq!(ask(Requester::Button, remote_off), Ok(()));
-        assert_eq!(ask(Requester::OpenBluetooth, remote_off), Ok(()));
         assert_eq!(ask(Requester::Phone(PHONE), remote_off), Ok(()));
     }
 

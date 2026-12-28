@@ -22,7 +22,9 @@ pub mod setup_code;
 
 // Re-export main types
 pub use component::{ComponentId, ComponentStatus, LedStatus, Rgb};
-pub use controller::{Accepted, Cause, LockController, LockEvent, LockStatus, Sensing};
+pub use controller::{
+    Accepted, Cause, HISTORY_LEN, LockController, LockEvent, LockStatus, Record, Sensing,
+};
 pub use lock_state::{LockCommand, LockState};
 pub use permission::{Action, DenyReason, Enrollment, Request, Requester};
 pub use position::{Position, PositionFilter, SwitchLine, SwitchReading};

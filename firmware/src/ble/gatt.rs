@@ -74,7 +74,8 @@ pub async fn ble_gatt_task(registry: &'static ComponentRegistry, connector: BleC
         warn!("BLE controller initialization failed");
         return;
     }
-    let name = advertising::device_name(esp_hal::efuse::Efuse::mac_address());
+    let mac = esp_hal::efuse::base_mac_address();
+    let name = advertising::device_name(mac.as_bytes().try_into().expect("EUI-48 MAC"));
 
     loop {
         if advertising::start(&mut ble, &name).await.is_err() {

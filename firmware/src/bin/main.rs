@@ -7,18 +7,19 @@
 )]
 #![deny(clippy::large_stack_frames)]
 
-use defmt::info;
-use embassy_executor::Spawner;
+use defmt::{info, warn};
+use embassy_executor::{SpawnError, SpawnToken, Spawner};
 use embassy_time::{Duration, Timer};
 use esp_hal::clock::CpuClock;
 use esp_hal::i2c::master::{Config as I2cConfig, I2c};
 use esp_hal::ledc::Ledc;
-use esp_hal::rmt::Rmt;
+use esp_hal::rmt::{Rmt, RmtConfig};
 use esp_hal::spi::Mode;
 use esp_hal::spi::master::{Config as SpiConfig, Spi};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use esp_radio::ble::controller::BleConnector;
+use esp_radio::wifi::WifiController;
 use smart_lock::components::{
     ComponentRegistry,
     button::{button_task, probe_button},
@@ -46,7 +47,14 @@ static REGISTRY: StaticCell<ComponentRegistry> = StaticCell::new();
 
 // Static storage for LEDC (needed for servo timer lifetime)
 static LEDC: StaticCell<Ledc<'static>> = StaticCell::new();
-static RADIO: StaticCell<esp_radio::Controller<'static>> = StaticCell::new();
+static RMT: StaticCell<Rmt<'static, esp_hal::Blocking>> = StaticCell::new();
+
+fn spawn<S>(spawner: &Spawner, task: Result<SpawnToken<S>, SpawnError>) {
+    match task {
+        Ok(token) => spawner.spawn(token),
+        Err(e) => warn!("Task spawn failed: {:?}", defmt::Debug2Format(&e)),
+    }
+}
 
 #[allow(
     clippy::large_stack_frames,
@@ -65,29 +73,20 @@ async fn main(spawner: Spawner) -> ! {
 
     // Initialize esp-rtos and Embassy time driver
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    let sw_interrupt =
-        esp_hal::interrupt::software::SoftwareInterruptControl::new(peripherals.SW_INTERRUPT);
-    esp_rtos::start(timg0.timer0, sw_interrupt.software_interrupt0);
+    esp_rtos::start(timg0.timer0);
 
     info!("Embassy time driver initialized!");
 
     // Give the scheduler time to fully initialize
     Timer::after(Duration::from_millis(100)).await;
 
-    // Initialize WiFi/BLE radio
-    info!("About to initialize esp_radio...");
-    let radio_init =
-        RADIO.init(esp_radio::init().expect("Failed to initialize Wi-Fi/BLE controller"));
-    info!("esp_radio initialized successfully!");
-
     info!("About to initialize WiFi controller...");
-    let (_wifi_controller, _interfaces) =
-        esp_radio::wifi::new(radio_init, peripherals.WIFI, Default::default())
-            .expect("Failed to initialize Wi-Fi controller");
+    let _wifi_controller = WifiController::new(peripherals.WIFI, Default::default())
+        .expect("Failed to initialize Wi-Fi controller");
     info!("WiFi controller initialized successfully!");
 
     info!("About to initialize BLE connector...");
-    let connector = BleConnector::new(radio_init, peripherals.BT, Default::default())
+    let connector = BleConnector::new(peripherals.BT, Default::default())
         .expect("Failed to initialize BLE connector");
     info!("BLE connector initialized successfully!");
 
@@ -113,8 +112,14 @@ async fn main(spawner: Spawner) -> ! {
 
     // Probe for LED on GPIO2
     info!("Probing for LED on GPIO2...");
-    let rmt = Rmt::new(peripherals.RMT, Rate::from_mhz(80)).unwrap();
-    let led_handle = probe_led(rmt, peripherals.GPIO2);
+    let rmt = RMT.init(
+        Rmt::new(
+            peripherals.RMT,
+            RmtConfig::default().with_frequency(Rate::from_mhz(80)),
+        )
+        .unwrap(),
+    );
+    let led_handle = probe_led(rmt, peripherals.RMT_CH0, peripherals.GPIO2);
     if led_handle.is_some() {
         registry.mark_available(ComponentId::Led);
         info!("LED interface configured on GPIO2; physical presence is not detectable");
@@ -174,23 +179,24 @@ async fn main(spawner: Spawner) -> ! {
     // ========== SPAWN TASKS ==========
 
     if let Some(handle) = button_handle {
-        spawner.spawn(button_task(registry, handle)).ok();
+        spawn(&spawner, button_task(registry, handle));
     }
     if let Some(handle) = led_handle {
-        spawner.spawn(led_task(registry, handle)).ok();
+        spawn(&spawner, led_task(registry, handle));
     }
     if let Some(handle) = servo_handle {
-        spawner.spawn(servo_task(registry, handle)).ok();
+        spawn(&spawner, servo_task(registry, handle));
     }
     if let Some(handle) = nfc_handle {
-        spawner.spawn(nfc_task(registry, handle)).ok();
+        spawn(&spawner, nfc_task(registry, handle));
     }
     if let Some(handle) = uwb_handle {
-        spawner.spawn(uwb_task(registry, handle)).ok();
+        spawn(&spawner, uwb_task(registry, handle));
     }
-    spawner
-        .spawn(smart_lock::ble::ble_gatt_task(registry, connector))
-        .ok();
+    spawn(
+        &spawner,
+        smart_lock::ble::ble_gatt_task(registry, connector),
+    );
 
     // Log component summary
     let status = registry.status();

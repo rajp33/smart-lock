@@ -36,7 +36,7 @@ The BLE service is not production-safe: nearby clients can issue actuator comman
 
 ### Prerequisites
 
-- Rust (stable channel, 1.88+)
+- Rust stable for the host crates; the firmware pins 1.101.0 in `firmware/rust-toolchain.toml`
 - Bun (for companion app frontend)
 - ESP32-C6 development board
 

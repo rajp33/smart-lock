@@ -116,8 +116,8 @@ smart-lock/
 - **Language**: Rust (no_std embedded, 2024 edition)
 - **Target**: riscv32imac-unknown-none-elf
 - **Async Runtime**: Embassy (embassy-executor, embassy-time, embassy-sync)
-- **Hardware Abstraction**: esp-hal (~1.0)
-- **RTOS**: esp-rtos (0.2.0)
+- **Hardware Abstraction**: esp-hal (~1.3)
+- **RTOS**: esp-rtos (0.5.0)
 - **Wireless**: esp-radio (WiFi + BLE + Thread coexistence)
 - **BLE Stack**: bleps (async BLE stack)
 - **Network Stack**: smoltcp (TCP/IP for embedded)
@@ -188,7 +188,7 @@ smart-lock/
   - `clippy::large_stack_frames` is denied
   - `clippy::mem_forget` is denied (unsafe with esp_hal types holding DMA buffers)
   - Main function allows larger stack frames (marked with `#[allow]`)
-- **Minimum Rust version**: 1.88
+- **Minimum Rust version**: 1.100 for firmware (pinned to 1.101.0 in `firmware/rust-toolchain.toml`)
 - **Toolchain**: Stable with rust-src component
 - **Error handling**: Use defmt for logging panics and errors
 - **Modular design**: Features enabled only when hardware is detected/working

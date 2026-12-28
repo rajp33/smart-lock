@@ -6,18 +6,22 @@
 use defmt::{info, warn};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, Receiver, Sender};
-use esp_hal::ledc::{channel, timer, Ledc, LowSpeed};
+use embassy_time::{Duration, Timer as EmbassyTimer};
 use esp_hal::ledc::timer::Timer;
+use esp_hal::ledc::{Ledc, LowSpeed, channel, timer};
 use esp_hal_servo::{Servo, ServoConfig};
-use smart_lock_core::ComponentId;
+use smart_lock_core::{ComponentId, LockCommand, LockState};
 use static_cell::StaticCell;
 
-use super::led::{show_status_with_fallback, StatusIndication};
 use super::ComponentRegistry;
+use super::led::{StatusIndication, show_status_with_fallback};
 
 /// Servo angles for lock positions (in degrees)
 const LOCKED_ANGLE: f32 = 0.0;
 const UNLOCKED_ANGLE: f32 = 90.0;
+/// Open-loop settling delay. Completion means this delay elapsed, not that a
+/// position sensor confirmed movement.
+const SERVO_SETTLING_TIME: Duration = Duration::from_millis(500);
 
 /// Commands that can be sent to the servo task.
 #[derive(Debug, Clone, Copy)]
@@ -30,14 +34,15 @@ pub enum ServoCommand {
     SetAngle(f32),
 }
 
-/// Current servo/lock position state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ServoPosition {
-    #[default]
-    Unknown,
-    Locked,
-    Unlocked,
-    Moving,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Why a nonblocking servo movement request was not accepted.
+pub enum ServoCommandError {
+    /// The servo interface was not configured successfully.
+    Unavailable,
+    /// Another lock movement is still settling.
+    Busy,
+    /// The actuator command queue has no capacity.
+    QueueFull,
 }
 
 /// Channel for sending commands to the servo task.
@@ -49,13 +54,11 @@ static SERVO_TIMER: StaticCell<Timer<'static, LowSpeed>> = StaticCell::new();
 /// Handle for an initialized servo motor.
 pub struct ServoHandle<'d> {
     servo: Servo<'d, LowSpeed>,
-    position: ServoPosition,
 }
 
 impl<'d> ServoHandle<'d> {
     /// Move servo to a specific angle.
     pub fn set_angle(&mut self, angle: f32) {
-        self.position = ServoPosition::Moving;
         self.servo.set_angle(angle);
     }
 
@@ -63,19 +66,12 @@ impl<'d> ServoHandle<'d> {
     pub fn lock(&mut self) {
         info!("Servo: moving to locked position");
         self.set_angle(LOCKED_ANGLE);
-        self.position = ServoPosition::Locked;
     }
 
     /// Unlock the door.
     pub fn unlock(&mut self) {
         info!("Servo: moving to unlocked position");
         self.set_angle(UNLOCKED_ANGLE);
-        self.position = ServoPosition::Unlocked;
-    }
-
-    /// Get current position.
-    pub fn position(&self) -> ServoPosition {
-        self.position
     }
 }
 
@@ -89,8 +85,8 @@ pub fn probe_servo(
     ledc: &'static mut Ledc<'static>,
     pin: impl esp_hal::gpio::OutputPin + 'static,
 ) -> Option<ServoHandle<'static>> {
-    use esp_hal::ledc::timer::config::Duty;
     use esp_hal::ledc::timer::LSClockSource;
+    use esp_hal::ledc::timer::config::Duty;
 
     // Configure servo with SG90 settings
     let config = ServoConfig::sg90(Duty::Duty12Bit);
@@ -103,26 +99,19 @@ pub fn probe_servo(
     ) {
         Ok(t) => SERVO_TIMER.init(t),
         Err(e) => {
-            warn!("Servo timer configuration failed: {:?}", defmt::Debug2Format(&e));
+            warn!(
+                "Servo timer configuration failed: {:?}",
+                defmt::Debug2Format(&e)
+            );
             return None;
         }
     };
 
     // Create servo
-    match Servo::new(
-        "lock",
-        config,
-        ledc,
-        timer,
-        channel::Number::Channel0,
-        pin,
-    ) {
+    match Servo::new("lock", config, ledc, timer, channel::Number::Channel0, pin) {
         Ok(servo) => {
-            info!("Servo probe: LEDC configured successfully");
-            Some(ServoHandle {
-                servo,
-                position: ServoPosition::Unknown,
-            })
+            info!("Servo interface: LEDC configured (physical presence not detectable)");
+            Some(ServoHandle { servo })
         }
         Err(e) => {
             warn!("Servo probe failed: {:?}", defmt::Debug2Format(&e));
@@ -136,8 +125,15 @@ pub fn probe_servo(
 pub async fn servo_task(registry: &'static ComponentRegistry, mut handle: ServoHandle<'static>) {
     info!("Servo task started");
 
-    // Move to locked position on startup
-    handle.lock();
+    // Establish a startup position if no command was already queued by main.
+    // There is no position sensor, so this is an open-loop completion claim.
+    if registry.lock_state() == LockState::Unknown {
+        registry.update_lock_state(LockState::Locking);
+        handle.lock();
+        EmbassyTimer::after(SERVO_SETTLING_TIME).await;
+        registry.update_lock_state(LockState::Locked);
+        show_status_with_fallback(registry, StatusIndication::Locked);
+    }
 
     let receiver: Receiver<'_, CriticalSectionRawMutex, ServoCommand, 4> = SERVO_CHANNEL.receiver();
 
@@ -145,15 +141,22 @@ pub async fn servo_task(registry: &'static ComponentRegistry, mut handle: ServoH
         let cmd = receiver.receive().await;
         match cmd {
             ServoCommand::Lock => {
+                registry.update_lock_state(LockState::Locking);
                 handle.lock();
+                EmbassyTimer::after(SERVO_SETTLING_TIME).await;
+                registry.update_lock_state(LockState::Locking.complete_transition());
                 show_status_with_fallback(registry, StatusIndication::Locked);
             }
             ServoCommand::Unlock => {
+                registry.update_lock_state(LockState::Unlocking);
                 handle.unlock();
+                EmbassyTimer::after(SERVO_SETTLING_TIME).await;
+                registry.update_lock_state(LockState::Unlocking.complete_transition());
                 show_status_with_fallback(registry, StatusIndication::Unlocked);
             }
             ServoCommand::SetAngle(angle) => {
                 handle.set_angle(angle);
+                registry.update_lock_state(LockState::Unknown);
             }
         }
 
@@ -163,24 +166,51 @@ pub async fn servo_task(registry: &'static ComponentRegistry, mut handle: ServoH
 }
 
 /// Send a lock command with fallback logging if servo unavailable.
-pub fn lock_with_fallback(registry: &ComponentRegistry) {
-    if registry.is_available(ComponentId::Servo) {
-        if SERVO_CHANNEL.try_send(ServoCommand::Lock).is_err() {
-            warn!("Servo channel full, lock command dropped");
-        }
-    } else {
-        info!("Lock command (no servo available)");
-    }
+pub fn request_lock(registry: &ComponentRegistry) -> Result<(), ServoCommandError> {
+    request_movement(registry, LockCommand::Lock, ServoCommand::Lock)
 }
 
 /// Send an unlock command with fallback logging if servo unavailable.
+pub fn request_unlock(registry: &ComponentRegistry) -> Result<(), ServoCommandError> {
+    request_movement(registry, LockCommand::Unlock, ServoCommand::Unlock)
+}
+
+fn request_movement(
+    registry: &ComponentRegistry,
+    command: LockCommand,
+    servo_command: ServoCommand,
+) -> Result<(), ServoCommandError> {
+    if !registry.is_available(ComponentId::Servo) {
+        return Err(ServoCommandError::Unavailable);
+    }
+    let current = registry.lock_state();
+    let next = current.apply_command(command);
+    if next == current {
+        return if current.is_transitioning() {
+            Err(ServoCommandError::Busy)
+        } else {
+            Ok(())
+        };
+    }
+    SERVO_CHANNEL
+        .try_send(servo_command)
+        .map_err(|_| ServoCommandError::QueueFull)?;
+    registry.update_lock_state(current.apply_accepted_command(command, true));
+    show_status_with_fallback(registry, StatusIndication::Processing);
+    Ok(())
+}
+
+/// Compatibility wrapper for startup and existing callers.
+pub fn lock_with_fallback(registry: &ComponentRegistry) {
+    if let Err(error) = request_lock(registry) {
+        warn!("Lock request failed: {:?}", defmt::Debug2Format(&error));
+    }
+}
+
+/// Compatibility wrapper for existing callers.
 pub fn unlock_with_fallback(registry: &ComponentRegistry) {
-    if registry.is_available(ComponentId::Servo) {
-        if SERVO_CHANNEL.try_send(ServoCommand::Unlock).is_err() {
-            warn!("Servo channel full, unlock command dropped");
-        }
-    } else {
-        info!("Unlock command (no servo available)");
+    if let Err(error) = request_unlock(registry) {
+        warn!("Unlock request failed: {:?}", defmt::Debug2Format(&error));
     }
 }
 

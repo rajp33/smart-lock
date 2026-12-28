@@ -4,6 +4,7 @@ members = [
     "firmware",
     "companion-app/src-tauri", "smart-lock-core",
 ]
+exclude = ["vendor/bleps"]
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
@@ -22,3 +23,10 @@ incremental      = false
 lto              = 'fat'
 opt-level        = 's'
 overflow-checks  = false
+
+# The radio blobs need opt-level 2 or 3; esp-radio documents failures below that.
+[profile.dev.package.esp-radio]
+opt-level = 3
+
+[profile.release.package.esp-radio]
+opt-level = 3

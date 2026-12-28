@@ -1,0 +1,24 @@
+pre-commit:
+  parallel: true
+  commands:
+    rust-fmt:
+      glob: "**/*.rs"
+      run: cargo fmt --all -- --check
+    rust-clippy:
+      glob: "**/*.rs"
+      run: cargo clippy --all-features --package smart-lock-core -- -D warnings && cargo clippy --manifest-path companion-app/src-tauri/Cargo.toml --all-targets -- -D warnings && (cd firmware && cargo clippy -- -D warnings)
+    core-test:
+      glob: "smart-lock-core/**/*.rs"
+      run: cargo test --all-features --package smart-lock-core --no-fail-fast
+    svelte-check:
+      glob: "companion-app/**/*.{ts,svelte}"
+      run: cd companion-app && bun run check
+    frontend-lint:
+      glob: "companion-app/**/*.{ts,svelte,js}"
+      run: cd companion-app && bun run lint
+    frontend-format:
+      glob: "companion-app/**/*.{ts,svelte,js,json,css}"
+      run: cd companion-app && bun run format:check
+    frontend-test:
+      glob: "companion-app/**/*.{ts,svelte,js}"
+      run: cd companion-app && bun run test

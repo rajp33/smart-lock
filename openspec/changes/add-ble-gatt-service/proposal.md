@@ -46,6 +46,10 @@ The smart lock firmware has component detection and hardware abstraction (Phase 
 
 ## Open Questions
 
+> **Security limitation:** The approved Phase 2 service does not authenticate or pair BLE
+> peers. Lock, unlock, and LED writes are therefore development-only and MUST NOT be enabled
+> on a deployed lock until a later security change adds authenticated authorization.
+
 1. Should we support multiple simultaneous BLE connections, or single-connection mode?
    - **Recommendation:** Single connection for simplicity (security + resource constraints)
 2. Should log streaming be opt-in (characteristic subscription) or always-on?

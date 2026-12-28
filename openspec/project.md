@@ -1,5 +1,7 @@
 # Project Context
 
+> This document captures the target architecture and original phased roadmap. It is not a live implementation checklist. See `README.md` for the current implemented/planned boundary. The firmware now contains a development-only, unauthenticated BLE GATT service, but it has not been validated on BLE hardware. The only recorded hardware validation to date is the GPIO0 button-to-GPIO22 servo lock/unlock path; LED, NFC, UWB, and BLE behavior have not been inferred as hardware-validated.
+
 ## Purpose
 Matter-compatible smart lock system with modular, multi-protocol unlock capabilities. All components are optional and independently testable:
 
@@ -114,8 +116,8 @@ smart-lock/
 - **Language**: Rust (no_std embedded, 2024 edition)
 - **Target**: riscv32imac-unknown-none-elf
 - **Async Runtime**: Embassy (embassy-executor, embassy-time, embassy-sync)
-- **Hardware Abstraction**: esp-hal (~1.0)
-- **RTOS**: esp-rtos (0.2.0)
+- **Hardware Abstraction**: esp-hal (~1.3)
+- **RTOS**: esp-rtos (0.5.0)
 - **Wireless**: esp-radio (WiFi + BLE + Thread coexistence)
 - **BLE Stack**: bleps (async BLE stack)
 - **Network Stack**: smoltcp (TCP/IP for embedded)
@@ -186,7 +188,7 @@ smart-lock/
   - `clippy::large_stack_frames` is denied
   - `clippy::mem_forget` is denied (unsafe with esp_hal types holding DMA buffers)
   - Main function allows larger stack frames (marked with `#[allow]`)
-- **Minimum Rust version**: 1.88
+- **Minimum Rust version**: 1.100 for firmware (pinned to 1.101.0 in `firmware/rust-toolchain.toml`)
 - **Toolchain**: Stable with rust-src component
 - **Error handling**: Use defmt for logging panics and errors
 - **Modular design**: Features enabled only when hardware is detected/working
@@ -435,7 +437,7 @@ The firmware exposes configuration and diagnostic interfaces via multiple protoc
 
 ## Development Phases
 
-The modular architecture allows incremental hardware addition and testing. Firmware and companion app can be developed in parallel.
+The modular architecture allows incremental hardware addition and testing. Firmware and companion app can be developed in parallel. The checklists below are historical planning artifacts, not authoritative progress tracking; completed code may span phases while end-to-end validation remains outstanding.
 
 ### Phase 1: Core Platform (ESP32-C6 only)
 **Firmware:**

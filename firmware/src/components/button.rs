@@ -4,13 +4,19 @@
 //! The button uses active-low logic with internal pull-up.
 
 use defmt::info;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::gpio::{Input, InputConfig, Pull};
-use smart_lock_core::ComponentId;
+use smart_lock_core::{ComponentId, LockState};
 
-use super::led::{show_status_with_fallback, StatusIndication};
-use super::servo::{lock_with_fallback, unlock_with_fallback};
 use super::ComponentRegistry;
+use super::led::{StatusIndication, show_status_with_fallback};
+use super::servo::{request_lock, request_unlock};
+
+/// Fired once for each button long press. BLE may use this as a local,
+/// physical override request while a client is connected.
+pub static BUTTON_LONG_PRESS_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// Handle for an initialized button.
 pub struct ButtonHandle {
@@ -54,7 +60,7 @@ pub fn probe_button(pin: impl esp_hal::gpio::InputPin + 'static) -> Option<Butto
 /// press, release, and long-press events.
 ///
 /// Short press: Toggle lock state
-/// Long press (3s): Reserved for future use (e.g., emergency unlock, reset)
+/// Long press (3s): Signal a local override to the BLE connection task.
 #[embassy_executor::task]
 pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHandle) {
     info!("Button task started");
@@ -63,8 +69,6 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
     let mut was_pressed = false;
     let mut press_start: Option<Instant> = None;
     let mut long_press_fired = false;
-    let mut is_locked = true; // Start in locked state
-
     const DEBOUNCE_MS: u64 = 20;
     const LONG_PRESS_MS: u64 = 3000;
 
@@ -87,15 +91,20 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
 
                 // Short press (< 3s): toggle lock state
                 if !long_press_fired {
-                    is_locked = !is_locked;
-                    if is_locked {
-                        info!("Button: Locking");
-                        lock_with_fallback(registry);
-                        show_status_with_fallback(registry, StatusIndication::Locked);
-                    } else {
-                        info!("Button: Unlocking");
-                        unlock_with_fallback(registry);
-                        show_status_with_fallback(registry, StatusIndication::Unlocked);
+                    match registry.lock_state() {
+                        LockState::Locked => {
+                            info!("Button: requesting unlock");
+                            if request_unlock(registry).is_err() {
+                                info!("Button: unlock request not accepted");
+                            }
+                        }
+                        LockState::Unlocked => {
+                            info!("Button: requesting lock");
+                            if request_lock(registry).is_err() {
+                                info!("Button: lock request not accepted");
+                            }
+                        }
+                        _ => info!("Button: lock is busy; press ignored"),
                     }
                 }
             }
@@ -107,7 +116,7 @@ pub async fn button_task(registry: &'static ComponentRegistry, handle: ButtonHan
         {
             info!("Button long press detected!");
             long_press_fired = true;
-            // Long press: show processing indication (reserved for future use)
+            BUTTON_LONG_PRESS_SIGNAL.signal(());
             show_status_with_fallback(registry, StatusIndication::Processing);
         }
 

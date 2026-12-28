@@ -13,19 +13,75 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  rust-checks:
-    name: Rust Checks
+  formatting:
+    name: Rust Formatting
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        action:
-          - command: build
-            args: --release
-          - command: fmt
-            args: --all -- --check
-          - command: clippy
-            args: --all-features --workspace -- -D warnings
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+  core-checks:
+    name: Core Library
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+      - name: Build core library
+        run: cargo build --release --package smart-lock-core
+      - name: Lint core library
+        run: cargo clippy --all-features --package smart-lock-core -- -D warnings
+      - name: Test core library
+        run: cargo test --all-features --package smart-lock-core --no-fail-fast
+      - name: Test vendored bleps patches
+        run: cargo test --manifest-path vendor/bleps/Cargo.toml --lib --features "async macros mtu256"
+      - name: Test vendored bleps receive regressions
+        run: cargo test --manifest-path vendor/bleps/Cargo.toml --features async --test receive_regression
+
+  tauri-checks:
+    name: Tauri Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: companion-app/src-tauri
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Install Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install --yes libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: companion-app/src-tauri
+      - name: Check Tauri backend
+        run: cargo check
+      - name: Lint Tauri backend
+        run: cargo clippy --all-targets -- -D warnings
+
+  firmware-checks:
+    name: ESP32-C6 Firmware
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -34,8 +90,63 @@ jobs:
         with:
           target: riscv32imac-unknown-none-elf
           toolchain: stable
-          components: rust-src, rustfmt, clippy
+          components: rust-src, clippy
       - name: Enable caching
         uses: Swatinem/rust-cache@v2
-      - name: Run command
-        run: cargo ${{ matrix.action.command }} ${{ matrix.action.args }}
+        with:
+          workspaces: firmware
+      - name: Build firmware
+        run: cargo build --release
+      - name: Lint firmware
+        run: cargo clippy -- -D warnings
+
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Run cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@v2
+
+  firmware-size-budget:
+    name: Firmware Size Budget
+    runs-on: ubuntu-latest
+    env:
+      FIRMWARE_MAX_BYTES: 2097152
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          target: riscv32imac-unknown-none-elf
+          toolchain: stable
+          components: rust-src, llvm-tools-preview
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+      - name: Build firmware (release)
+        working-directory: firmware
+        run: cargo build --release
+      - name: Check firmware load footprint
+        working-directory: firmware
+        run: |
+          BIN=../target/riscv32imac-unknown-none-elf/release/smart-lock
+          if [ ! -f "$BIN" ]; then
+            echo "::error::firmware binary not found at $BIN"
+            exit 1
+          fi
+          LLVM_SIZE=$(find "$(rustc --print sysroot)" -type f -name llvm-size -print -quit)
+          if [ -z "$LLVM_SIZE" ]; then
+            echo "::error::llvm-size not found in the Rust toolchain"
+            exit 1
+          fi
+          read -r TEXT DATA _BSS _DEC _HEX _FILE <<EOF
+          $("$LLVM_SIZE" "$BIN" | tail -n 1)
+          EOF
+          LOAD_BYTES=$((TEXT + DATA))
+          echo "Firmware flash/load footprint: $LOAD_BYTES bytes (text=$TEXT, data=$DATA; budget: $FIRMWARE_MAX_BYTES bytes)"
+          if [ "$LOAD_BYTES" -gt "$FIRMWARE_MAX_BYTES" ]; then
+            echo "::error::firmware exceeds flash/load budget ($LOAD_BYTES > $FIRMWARE_MAX_BYTES)"
+            exit 1
+          fi

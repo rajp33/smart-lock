@@ -7,9 +7,11 @@ use defmt::{info, warn};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, Receiver, Sender};
 use embassy_time::{Duration, Timer};
-use esp_hal::gpio::interconnect::PeripheralOutput;
 use esp_hal::gpio::Level;
-use esp_hal::rmt::{Channel as RmtChannel, PulseCode, Rmt, Tx, TxChannelConfig, TxChannelCreator};
+use esp_hal::gpio::interconnect::PeripheralOutput;
+use esp_hal::peripherals::RMT_CH0;
+use esp_hal::rmt::{PulseCode, Rmt, TxChannel, TxConfig};
+use esp_hal::time::Rate;
 use smart_lock_core::{ComponentId, Rgb};
 
 use super::ComponentRegistry;
@@ -51,10 +53,8 @@ pub enum LedCommand {
 pub static LED_CHANNEL: Channel<CriticalSectionRawMutex, LedCommand, 4> = Channel::new();
 
 /// Handle for an initialized LED.
-///
-/// Uses Option to handle the ownership transfer during transmit operations.
 pub struct LedHandle<'d> {
-    channel: Option<RmtChannel<'d, esp_hal::Blocking, Tx>>,
+    channel: TxChannel<'d, esp_hal::Blocking>,
 }
 
 impl<'d> LedHandle<'d> {
@@ -85,7 +85,7 @@ impl<'d> LedHandle<'d> {
         let t1h = 64u16;
         let t1l = 36u16;
 
-        let mut data = [PulseCode::end_marker(); 25]; // 24 bits + 1 end marker
+        let mut data = [PulseCode::end_marker(); 24];
 
         let bytes = [g, r, b];
         let mut idx = 0;
@@ -101,28 +101,8 @@ impl<'d> LedHandle<'d> {
                 idx += 1;
             }
         }
-        // Last element is already end_marker
-
-        // Take the channel, transmit, wait, and put it back
-        if let Some(channel) = self.channel.take() {
-            match channel.transmit(&data) {
-                Ok(transaction) => {
-                    // Wait for transmission to complete and get channel back
-                    match transaction.wait() {
-                        Ok(ch) => {
-                            self.channel = Some(ch);
-                        }
-                        Err((e, ch)) => {
-                            warn!("LED transmit wait error: {:?}", defmt::Debug2Format(&e));
-                            self.channel = Some(ch);
-                        }
-                    }
-                }
-                Err(e) => {
-                    // On transmit error, channel is lost
-                    warn!("LED transmit error: {:?}", defmt::Debug2Format(&e));
-                }
-            }
+        if let Err(e) = self.channel.transmit(&data) {
+            warn!("LED transmit error: {:?}", defmt::Debug2Format(&e));
         }
     }
 
@@ -159,18 +139,22 @@ impl<'d> LedHandle<'d> {
 ///
 /// Returns `Some(LedHandle)` if the RMT peripheral can be initialized,
 /// or `None` if initialization fails.
-pub fn probe_led<'d, P>(rmt: Rmt<'d, esp_hal::Blocking>, pin: P) -> Option<LedHandle<'d>>
+pub fn probe_led<'d, P>(
+    rmt: &'d Rmt<'d, esp_hal::Blocking>,
+    channel: RMT_CH0<'d>,
+    pin: P,
+) -> Option<LedHandle<'d>>
 where
     P: PeripheralOutput<'d>,
 {
     // Configure RMT channel for WS2812B
-    let config = TxChannelConfig::default();
+    let config = TxConfig::default().with_tick_rate(Rate::from_mhz(80));
 
-    match rmt.channel0.configure_tx(pin, config) {
+    match rmt.tx_channel(channel, config) {
         Ok(channel) => {
-            info!("LED probe: RMT channel configured successfully");
+            info!("LED interface: RMT configured (physical presence not detectable)");
             Some(LedHandle {
-                channel: Some(channel),
+                channel: channel.with_pin(pin),
             })
         }
         Err(e) => {
@@ -187,6 +171,7 @@ pub async fn led_task(registry: &'static ComponentRegistry, mut handle: LedHandl
 
     // Show boot sequence
     handle.show_boot_sequence().await;
+    registry.update_led_status(Rgb::OFF);
 
     // Process commands from channel
     let receiver: Receiver<'_, CriticalSectionRawMutex, LedCommand, 4> = LED_CHANNEL.receiver();
@@ -196,12 +181,15 @@ pub async fn led_task(registry: &'static ComponentRegistry, mut handle: LedHandl
         match cmd {
             LedCommand::SetColor(color) => {
                 handle.set_color(color);
+                registry.update_led_status(color);
             }
             LedCommand::ShowStatus(status) => {
                 handle.show_status(status);
+                registry.update_led_status(LedHandle::status_to_color(status));
             }
             LedCommand::Off => {
                 handle.off();
+                registry.update_led_status(Rgb::OFF);
             }
         }
 
@@ -214,7 +202,10 @@ pub async fn led_task(registry: &'static ComponentRegistry, mut handle: LedHandl
 pub fn show_status_with_fallback(registry: &ComponentRegistry, status: StatusIndication) {
     if registry.is_available(ComponentId::Led) {
         // Send command to LED task
-        if LED_CHANNEL.try_send(LedCommand::ShowStatus(status)).is_err() {
+        if LED_CHANNEL
+            .try_send(LedCommand::ShowStatus(status))
+            .is_err()
+        {
             warn!("LED channel full, status not shown");
         }
     } else {

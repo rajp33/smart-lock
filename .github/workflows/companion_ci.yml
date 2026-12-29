@@ -6,9 +6,15 @@ on:
       - main
     paths:
       - "companion-app/**"
+      - "smart-lock-core/**"
+      - "Cargo.lock"
+      - ".github/workflows/companion_ci.yml"
   pull_request:
     paths:
       - "companion-app/**"
+      - "smart-lock-core/**"
+      - "Cargo.lock"
+      - ".github/workflows/companion_ci.yml"
   workflow_dispatch:
 
 defaults:
@@ -23,11 +29,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+
+      # The version must match wasm-bindgen in companion-app/wasm/Cargo.toml.
+      - name: Install wasm-bindgen
+        run: cargo install wasm-bindgen-cli --version 0.2.106 --locked
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Lint and test the browser's side of the handshake
+        run: |
+          cargo clippy --package lock-web --all-features --all-targets -- -D warnings
+          cargo test --package lock-web --all-features
+
+      - name: Compile it for the browser
+        run: bun run wasm
 
       - name: Type check (svelte-check)
         run: bun run check
@@ -42,4 +70,7 @@ jobs:
         run: bun run test
 
       - name: Build frontend
-        run: bun run build
+        run: bun run build && bun run build:demo
+
+      - name: Browser tests against a simulated lock
+        run: bunx playwright install --with-deps chromium && bun run test:e2e

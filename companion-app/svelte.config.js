@@ -1,7 +1,3 @@
-// Tauri doesn't have a Node.js server to do proper SSR
-// so we use adapter-static with a fallback to index.html to put the site in SPA mode
-// See: https://svelte.dev/docs/kit/single-page-apps
-// See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
 import adapter from "@sveltejs/adapter-static";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 
@@ -9,9 +5,23 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 const config = {
   preprocess: vitePreprocess(),
   kit: {
-    adapter: adapter({
-      fallback: "index.html",
-    }),
+    // Plain files: the website has no server, and talks only to the lock.
+    adapter: adapter({ pages: process.env.BUILD_DIR ?? "build", fallback: "index.html" }),
+    // Nothing from other addresses may run here, because this page can unlock a door.
+    csp: {
+      mode: "hash",
+      directives: {
+        "default-src": ["none"],
+        "script-src": ["self", "wasm-unsafe-eval"],
+        "style-src": ["self", "unsafe-inline"],
+        "img-src": ["self", "data:"],
+        "font-src": ["self"],
+        "connect-src": ["self"],
+        "media-src": ["self", "blob:"],
+        "base-uri": ["none"],
+        "form-action": ["none"],
+      },
+    },
   },
 };
 

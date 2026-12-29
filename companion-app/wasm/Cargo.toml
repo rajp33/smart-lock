@@ -1,0 +1,21 @@
+[package]
+name = "lock-web"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The lock's own handshake, compiled for the companion website"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# A lock without hardware, for the tests and the demo. Never in the real website.
+simulator = []
+
+[dependencies]
+# Browsers' own random numbers.
+getrandom = { version = "0.2", features = ["js"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+smart-lock-core = { path = "../../smart-lock-core", features = ["access"] }
+# The same version as the wasm-bindgen command line tool, see README.md.
+wasm-bindgen = "=0.2.106"

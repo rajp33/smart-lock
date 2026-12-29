@@ -23,14 +23,12 @@ Build and test features incrementally. Each component can be added one at a time
 ### System Architecture
 ```
 ┌─────────────────────────────────────────────────────────┐
-│              Companion App (Tauri)                      │
-│         Desktop: macOS/Windows/Linux                    │
-│         Mobile: iOS/Android (future)                    │
+│             Companion website                           │
+│   A folder of files, opened in Chrome or Edge           │
 │                                                         │
-│  Frontend (Svelte/React/Vue)  │  Backend (Rust)        │
-│  - Configuration UI           │  - btleplug (BLE)      │
-│  - Calibration controls       │  - reqwest (HTTP)      │
-│  - Diagnostics dashboard      │  - shared-types        │
+│  - Screens (Svelte), keys (WebCrypto)                   │
+│  - Handshake (smart-lock-core as WebAssembly)           │
+│  - Web Bluetooth                                        │
 └────────────┬────────────────────────────────────────────┘
              │
              │ BLE GATT / WiFi HTTP / USB Serial
@@ -82,25 +80,10 @@ smart-lock/
 │   ├── build.rs             # Build script
 │   └── wokwi.toml           # Simulator config
 │
-├── companion-app/            # Tauri companion application
-│   ├── src-tauri/           # Rust backend
-│   │   ├── Cargo.toml
-│   │   ├── src/
-│   │   │   ├── main.rs      # Tauri app entry
-│   │   │   ├── ble/         # BLE communication
-│   │   │   ├── wifi/        # WiFi HTTP client
-│   │   │   └── commands.rs  # Tauri commands
-│   │   └── tauri.conf.json
-│   │
-│   ├── src/                 # Frontend (Svelte/React/Vue)
-│   │   ├── App.svelte
-│   │   ├── lib/
-│   │   │   ├── components/
-│   │   │   └── stores/
-│   │   └── main.ts
-│   │
-│   ├── package.json
-│   └── vite.config.ts
+├── companion-app/            # Companion website
+│   ├── wasm/                # The handshake, compiled for the browser
+│   ├── src/                 # Svelte and TypeScript
+│   └── e2e/                 # Browser tests against a simulated lock
 │
 └── shared-types/             # Shared type definitions
     ├── Cargo.toml
@@ -159,17 +142,12 @@ smart-lock/
 
 - **Status Indicator**: WS2812B addressable RGB LED (IO2)
 
-### Companion Application
-- **Framework**: Tauri (Rust backend + web frontend)
-- **Frontend**: Svelte/React/Vue with TypeScript
-- **Backend Crates**:
-  - `btleplug`: Cross-platform BLE communication
-  - `reqwest`: WiFi HTTP client
-  - `serialport`: USB serial debugging
-- **Type Sharing**: Shared Rust workspace for firmware/app type definitions
-- **Platforms**: Desktop (macOS/Windows/Linux) + Mobile (iOS/Android via Tauri Mobile)
-- **Purpose**: Configuration, calibration, diagnostics, and firmware updates
-- **See**: `openspec/companion-app.md` for detailed design
+### Companion Website
+- **Framework**: Svelte 5 and TypeScript, built into plain files
+- **Security**: `smart-lock-core` as WebAssembly, with signing keys held by the browser
+- **Platforms**: Chrome and Edge on computers and Android. iPhones use Apple Home
+- **Purpose**: Pairing, locking and unlocking, activity and access
+- **See**: `openspec/companion-app.md`
 
 ### Protocols & Standards
 - **Matter**: Smart home connectivity layer
@@ -200,7 +178,7 @@ smart-lock/
 - **Embassy executor**: Single-threaded RISC-V executor (arch-riscv32)
 - **Cargo workspace**: Monorepo with firmware, companion app, and shared types
   - `firmware/`: no_std embedded Rust for ESP32-C6
-  - `companion-app/src-tauri/`: std Rust backend for Tauri
+  - `companion-app/wasm/`: `smart-lock-core` for the browser
   - `shared-types/`: no_std-compatible types used by both
   - Type safety across firmware/app boundary via shared Rust code
 - **Modular component design**:
@@ -418,22 +396,13 @@ The firmware exposes configuration and diagnostic interfaces via multiple protoc
 - **Espressif HAL ecosystem**: esp-hal, esp-radio, esp-alloc, esp-rtos
 - **Embassy ecosystem**: async runtime for embedded Rust
 
-### Companion App
-- **Tauri**: Cross-platform app framework (Rust + web)
-- **btleplug**: Cross-platform BLE communication library
-- **reqwest**: HTTP client for WiFi communication
-- **serde/serde_json**: Serialization (shared with firmware)
-- **Frontend framework**: Svelte, React, or Vue (developer choice)
-- **Tailwind CSS**: Styling framework
-- **Platform APIs**:
-  - iOS: HomeKit for Matter commissioning, CoreNFC for Home Key
-  - Android: Google Home Matter SDK
-  - Desktop: Native BLE and USB serial access
+### Companion Website
+- **wasm-bindgen**: Calls between TypeScript and Rust
+- **qr**: Makes and reads QR codes
 
 ### Shared Infrastructure
 - **Cargo workspace**: Monorepo structure for firmware, app, and shared types
 - **shared-types crate**: Type definitions used by both firmware (no_std) and app (std)
-- **Type generation**: Optional `specta` + `tauri-specta` for TypeScript type generation
 
 ## Development Phases
 
@@ -449,7 +418,7 @@ The modular architecture allows incremental hardware addition and testing. Firmw
 - [ ] BLE GATT service skeleton
 
 **Companion App:**
-- [ ] Tauri project setup
+- [x] Website project setup
 - [ ] Shared-types workspace member created
 - [ ] BLE scanning implementation (btleplug)
 - [ ] Device discovery UI
@@ -572,6 +541,6 @@ Each phase is independently testable and does not require hardware from other ph
 
 ## Related Documentation
 
-- **Companion App Design**: See `openspec/companion-app.md` for detailed Tauri application architecture, UI mockups, BLE/WiFi protocols, and implementation guide
+- **Companion App Design**: See `openspec/companion-app.md` for how the companion website works
 - **OpenSpec Workflow**: See `openspec/AGENTS.md` for the change proposal and specification workflow
 - **Hardware Design**: See design document for Bill of Materials, wiring diagrams, and mechanical assembly details

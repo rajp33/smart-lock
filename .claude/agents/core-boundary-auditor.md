@@ -52,7 +52,7 @@ which lines form the pure kernel and what its signature would be once lifted out
 ## Also check
 
 - **Dependency direction.** `firmware` depends on `smart-lock-core`; the reverse is forbidden.
-  `companion-app/src-tauri` may depend on core, but without the `defmt` feature.
+  `companion-app/wasm` may depend on core, but without the `defmt` feature.
 - **Core stays portable.** `smart-lock-core` must keep `#![cfg_attr(not(test), no_std)]`, and
   every entry in its `[dependencies]` must be `optional = true` — `architecture.rs` asserts
   this, so a new required dependency breaks the build rather than merely drifting.

@@ -21,11 +21,11 @@ Always use Context7 MCP when I need library/API documentation, code generation, 
 
 # Project Structure
 
-Cargo workspace with 3 crates:
+Cargo workspace:
 
 - `firmware/` — ESP32-C6 embedded firmware (`no_std`, target `riscv32imac-unknown-none-elf`). Uses Embassy async executor + esp-hal.
 - `smart-lock-core/` — Hardware-agnostic business logic library (`no_std` compatible). Host-testable with standard `cargo test`.
-- `companion-app/` — Tauri 2 desktop app. Svelte 5 + TypeScript frontend, Rust backend in `src-tauri/`.
+- `companion-app/` — Companion website. Svelte 5 + TypeScript, talks to the lock over Web Bluetooth. `companion-app/wasm/` compiles the handshake from `smart-lock-core` for the browser.
 
 # Architecture Constraints
 
@@ -33,7 +33,8 @@ Cargo workspace with 3 crates:
 - `firmware` MUST remain `#![no_std]` — no `std` imports
 - All testable business logic MUST live in `smart-lock-core`, not in `firmware`
 - `firmware` depends on `smart-lock-core`; the reverse dependency is forbidden
-- `companion-app/src-tauri` MAY depend on `smart-lock-core` (without `defmt` feature) for shared types
+- `companion-app/wasm` depends on `smart-lock-core` (without `defmt` feature). Never write the handshake a second time in TypeScript
+- The website loads nothing from other addresses: bundle fonts and libraries
 
 # Rust Conventions
 
@@ -61,7 +62,8 @@ Cargo workspace with 3 crates:
 cargo build --release --package smart-lock-core          # host core build
 cargo test --all-features --package smart-lock-core      # run core tests, including JSON protocol
 cargo clippy --all-features --package smart-lock-core -- -D warnings
-cargo clippy --manifest-path companion-app/src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo clippy --package lock-web --all-features --all-targets -- -D warnings
+cd companion-app && bun run wasm                         # compile the handshake for the browser, needed first
 cd firmware && cargo build --release                     # ESP32-C6 cross-build
 cd firmware && cargo clippy -- -D warnings               # embedded lint
 cargo fmt --all -- --check                               # format check
@@ -69,6 +71,7 @@ cd companion-app && bun run check                        # svelte type-check
 cd companion-app && bun run lint                         # oxlint
 cd companion-app && bun run format:check                 # oxfmt check
 cd companion-app && bun run test                         # vitest unit tests
+cd companion-app && bun run build && bun run build:demo && bun run test:e2e   # browser tests
 cargo deny check                                         # security + license audit
 lefthook run pre-commit                                  # run all pre-commit hooks
 ```

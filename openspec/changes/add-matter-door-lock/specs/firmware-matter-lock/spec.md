@@ -38,6 +38,7 @@ Matter lock and unlock commands SHALL be submitted to the shared permission chec
 #### Scenario: Already in position
 - **WHEN** a paired home asks to lock a lock that its switches show as locked
 - **THEN** the command SHALL succeed without moving the servo
+- **AND** SHALL send the unchanged state to subscribed home apps, so none keeps waiting
 
 ### Requirement: Reported Lock State
 
@@ -106,6 +107,10 @@ Holding the inside button for 10 seconds SHALL erase all home pairings, saved Wi
 - **WHEN** the button is released between 3 and 10 seconds
 - **THEN** no home pairing SHALL be erased
 - **AND** the servo SHALL NOT move
+
+#### Scenario: Hold while saved data can't be read
+- **WHEN** the lock can't read its setup code at start-up and the button is held for 10 seconds
+- **THEN** the lock SHALL erase all of Matter's saved data, including the setup code, and restart with a new setup code
 
 ### Requirement: No Unauthenticated Control
 

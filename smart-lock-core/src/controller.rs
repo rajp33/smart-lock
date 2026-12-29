@@ -83,6 +83,8 @@ pub enum Accepted {
     Move(Action),
     /// The lock is already there. Don't drive the servo.
     AlreadyThere,
+    /// The lock is already on its way there. Don't drive the servo again.
+    AlreadyMoving,
 }
 
 /// What the lock reports to home apps and the companion app.
@@ -168,9 +170,14 @@ impl LockController {
         now_ms: u64,
         enrollment: &impl Enrollment,
     ) -> Result<Accepted, DenyReason> {
+        // Apple Home repeats a command while it runs. A repeat asks for nothing
+        // new, so it isn't a conflict, but it still has to pass every other check.
+        let repeat = self
+            .movement
+            .is_some_and(|movement| movement.action == request.action);
         let conditions = Conditions {
             now_ms,
-            moving: self.is_moving(),
+            moving: self.is_moving() && !repeat,
             resetting: self.resetting,
             remote_allowed: self.remote_allowed,
             servo_ready: self.servo_ready,
@@ -189,6 +196,9 @@ impl LockController {
                 },
             );
             return Err(reason);
+        }
+        if repeat {
+            return Ok(Accepted::AlreadyMoving);
         }
         if self.position == target(action) {
             return Ok(Accepted::AlreadyThere);
@@ -542,6 +552,44 @@ mod tests {
             Err(DenyReason::Busy)
         );
         assert_eq!(lock.lock_state(), LockState::Unlocking);
+    }
+
+    #[test]
+    fn test_repeat_of_the_current_movement_changes_nothing() {
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        ask(&mut lock, HOME, Action::Unlock, 0).unwrap();
+        for requester in [HOME, Requester::Button] {
+            assert_eq!(
+                ask(&mut lock, requester, Action::Unlock, 100),
+                Ok(Accepted::AlreadyMoving)
+            );
+        }
+        // The repeat neither extends the time limit nor takes over as the cause.
+        assert!(matches!(
+            lock.tick(CONFIRM_TIMEOUT_MS),
+            Some(LockEvent::Jammed {
+                requester: HOME,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn test_repeat_still_has_to_pass_the_other_checks() {
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        ask(&mut lock, HOME, Action::Unlock, 0).unwrap();
+        let removed = Requester::MatterHome { fabric: 2, node: 7 };
+        for (requester, reason) in [
+            (removed, DenyReason::NotEnrolled),
+            (Requester::MatterPairing, DenyReason::NotProven),
+        ] {
+            assert_eq!(ask(&mut lock, requester, Action::Unlock, 100), Err(reason));
+        }
+        lock.set_remote_allowed(false);
+        assert_eq!(
+            ask(&mut lock, HOME, Action::Unlock, 100),
+            Err(DenyReason::RemoteOff)
+        );
     }
 
     #[test]

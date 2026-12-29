@@ -125,7 +125,7 @@ Build with `bench-assumed-position` until the thumb-turn switches are fitted, an
 
 1. Power the board on. The servo must not move.
 2. Press the button briefly. The first press locks, because the position is unknown. The next press unlocks.
-3. Press twice quickly. The second press is refused as busy, and the first move finishes.
+3. Press twice quickly. The second press doesn't move the servo again, and the first move finishes.
 4. Hold the button for 4 seconds and release it. The light pulses blue for a minute, and the servo must not move.
 
 ### Matter Checklist
@@ -139,7 +139,7 @@ cargo run --release --features matter,bench-assumed-position
 1. The log shows this lock's own pairing code and QR code. Save a copy for the label.
 2. Pair in Apple Home and accept the "uncertified accessory" warning. The lock shows as "Bench lock".
 3. Note how Apple Home shows the lock before its first move, while the position is unknown.
-4. Lock and unlock from Apple Home, then with the button. Apple Home must follow the button.
+4. Lock and unlock from Apple Home, then with the button. Apple Home must follow the button. Lock again when it is already locked: Apple Home must not stay on "Locking".
 5. Unplug the board for 10 seconds. The servo must not move at power-on, the log must show no pairing code, and Apple Home must work again without pairing.
 6. Send a lock command during pairing, before the home is added, using a Matter test tool. It must be refused.
 7. Copy the last `MEMORY` line.

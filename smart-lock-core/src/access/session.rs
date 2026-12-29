@@ -434,7 +434,7 @@ impl Session {
     /// The controller's answer to an [`Action::Move`], sealed for this phone.
     pub fn moved(&mut self, result: Result<Accepted, DenyReason>) -> Option<Vec<u8>> {
         self.seal(&match result {
-            Ok(Accepted::Move(_) | Accepted::AlreadyThere) => Reply::Ok,
+            Ok(Accepted::Move(_) | Accepted::AlreadyMoving | Accepted::AlreadyThere) => Reply::Ok,
             Err(reason) => Reply::Error {
                 code: reason.into(),
             },

@@ -49,7 +49,8 @@ static SHOWN: Mutex<CriticalSectionRawMutex, Cell<(LockStatus, bool)>> =
 #[cfg(feature = "matter")]
 pub static EVENTS: Channel<CriticalSectionRawMutex, LockEvent, 8> = Channel::new();
 
-/// Fired when [`status`] changes, for Matter to report.
+/// Fired when Matter should report [`status`]: when it changes, and when a
+/// request ends without a movement.
 #[cfg(feature = "matter")]
 pub static STATUS_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
@@ -99,7 +100,7 @@ pub fn submit(
             .request(request, now_ms, enrollment)
             .inspect(|accepted| match accepted {
                 Accepted::Move(action) => MOVE.signal(*action),
-                Accepted::AlreadyThere => {}
+                Accepted::AlreadyThere | Accepted::AlreadyMoving => {}
             })
     });
     match result {
@@ -114,6 +115,13 @@ pub fn submit(
         }
     }
     publish(registry);
+    // A home app shows "Locking" from the tap until it hears the state. Without a
+    // movement nothing changes, so the unchanged state has to be reported.
+    #[cfg(feature = "matter")]
+    match result {
+        Ok(Accepted::Move(_) | Accepted::AlreadyMoving) => {}
+        Ok(Accepted::AlreadyThere) | Err(_) => STATUS_CHANGED.signal(()),
+    }
     result
 }
 

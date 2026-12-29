@@ -6,13 +6,14 @@
 mod door_lock;
 mod turns;
 
+use alloc::vec;
 use core::pin::pin;
 
 use defmt::{error, info, warn};
 use embassy_embedded_hal::adapter::BlockingAsync;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
-use embedded_storage::nor_flash::ReadNorFlash;
+use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
 use esp_hal::peripherals::WIFI;
 use esp_hal::rng::Trng;
 use esp_radio::wifi::{ControllerConfig, Interface};
@@ -29,7 +30,9 @@ use rs_matter_embassy::matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TE
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, Dataver, EmptyHandler, Endpoint, Node};
 use rs_matter_embassy::matter::pairing::{BasicCommData, DevCommData};
-use rs_matter_embassy::matter::persist::{KvBlobStore, PersistError, VENDOR_KEYS_START};
+use rs_matter_embassy::matter::persist::{
+    KV_BUF_SIZE, KvBlobStore, PersistError, VENDOR_KEYS_START,
+};
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
 use rs_matter_embassy::matter::{clusters, devices};
 use rs_matter_embassy::persist::SeqMapKvBlobStore;
@@ -61,9 +64,6 @@ const LOCK_ENDPOINT_ID: u16 = 1;
 
 /// Where the setup code is saved. A button reset leaves it alone.
 const SETUP_CODE_KEY: u16 = VENDOR_KEYS_START + 1;
-
-/// Longest value read while looking up the setup code.
-const SETUP_CODE_BUFFER: usize = 64;
 
 /// Wait before restarting after Matter stopped with an error.
 const RESTART_DELAY: Duration = Duration::from_secs(10);
@@ -135,8 +135,8 @@ pub async fn run<C: Controller>(
     let setup_code = match load_or_create_setup_code(&mut store, &trng) {
         Ok(code) => code,
         Err(error) => {
-            error!("Matter can't start: {}", defmt::Debug2Format(&error));
-            return reset_requested(phones).await;
+            drop(store);
+            return unreadable_storage(flash, phones, &error).await;
         }
     };
 
@@ -237,12 +237,39 @@ pub async fn run<C: Controller>(
     }
 }
 
+/// Leave everything else running until the button is held for 10 s. Then erase
+/// all of Matter's storage, and return so that the lock restarts.
+///
+/// The setup code goes too, because it can't be read. Without this, nothing the
+/// owner can do at the lock would bring Matter back.
+async fn unreadable_storage(
+    flash: SharedFlash,
+    phones: Option<&Phones>,
+    error: &impl core::fmt::Debug,
+) {
+    error!(
+        "Matter can't read its storage. Hold the button for 10 s to erase it. The lock then gets a new Apple Home code: {}",
+        defmt::Debug2Format(error)
+    );
+    reset_requested(phones).await;
+    warn!("Erasing Matter's storage");
+    let erased = flash.partition(flash::MATTER).map(|mut partition| {
+        let len = partition.capacity() as u32;
+        partition.erase(0, len)
+    });
+    if !matches!(erased, Some(Ok(()))) {
+        error!("Erase failed: {}", defmt::Debug2Format(&erased));
+    }
+}
+
 /// Read the saved setup code, or make one on the first start.
 fn load_or_create_setup_code(
     store: &mut impl KvBlobStore,
     trng: &Trng,
 ) -> Result<SetupCode, PersistError> {
-    let mut buf = [0; SETUP_CODE_BUFFER];
+    // Finding one saved item means reading past all the others, so this has to hold
+    // the largest of them: once a home is paired, its certificates.
+    let mut buf = vec![0; KV_BUF_SIZE];
     // After a read error, stop. A new code wouldn't match the lock's label.
     if let Some(bytes) = store.load(SETUP_CODE_KEY, &mut buf)? {
         if let Some(code) = SetupCode::from_bytes(bytes) {

@@ -46,9 +46,14 @@ The check SHALL decide from the request's source, identity, action and age, and 
 - **THEN** the check SHALL look up the identity again when it decides, and deny the request
 
 #### Scenario: Request while moving
-- **WHEN** a request arrives while the lock is moving
+- **WHEN** a request arrives while the lock is moving the other way
 - **THEN** the check SHALL deny it as busy
 - **AND** the current movement SHALL continue
+
+#### Scenario: Repeated request while moving
+- **WHEN** a request that passes every other check asks for the movement already under way, as Apple Home does when it repeats a command
+- **THEN** it SHALL succeed without driving the servo again
+- **AND** SHALL NOT extend the movement's time limit
 
 #### Scenario: Remote operation turned off
 - **WHEN** the lock is in the "no remote operation" mode and a home app asks to lock or unlock over Matter

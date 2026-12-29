@@ -77,6 +77,52 @@ impl SetupCode {
     }
 }
 
+/// Where the lock keeps its setup code.
+pub trait SetupCodeStore {
+    /// Why the storage can't be used.
+    type Error;
+
+    /// The saved bytes, or `None` if nothing was ever saved.
+    fn load(&mut self) -> Result<Option<&[u8]>, Self::Error>;
+
+    /// Save the code.
+    fn save(&mut self, bytes: &[u8; SetupCode::LEN]) -> Result<(), Self::Error>;
+}
+
+/// Where the code from [`load_or_create`] came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum SetupCodeOrigin {
+    /// It was saved before.
+    Saved,
+    /// This is the lock's first start, so it was made now.
+    New,
+    /// The saved one was damaged. The code on the lock's label no longer works.
+    ReplacedDamaged,
+}
+
+/// Read the saved setup code, or make and save one on the first start.
+///
+/// An error stops here. A code made after a failed read wouldn't match the
+/// lock's label, and one that can't be saved would be gone after a restart.
+pub fn load_or_create<S: SetupCodeStore>(
+    store: &mut S,
+    mut random: impl FnMut() -> [u8; SetupCode::LEN],
+) -> Result<(SetupCode, SetupCodeOrigin), S::Error> {
+    let origin = match store.load()?.map(SetupCode::from_bytes) {
+        Some(Some(code)) => return Ok((code, SetupCodeOrigin::Saved)),
+        Some(None) => SetupCodeOrigin::ReplacedDamaged,
+        None => SetupCodeOrigin::New,
+    };
+    let code = loop {
+        if let Some(code) = SetupCode::from_random(random()) {
+            break code;
+        }
+    };
+    store.save(&code.to_bytes())?;
+    Ok((code, origin))
+}
+
 fn split([a, b, c, d, e, f]: [u8; SetupCode::LEN]) -> (u32, u16) {
     (u32::from_le_bytes([a, b, c, d]), u16::from_le_bytes([e, f]))
 }
@@ -114,7 +160,111 @@ mod tests {
     fn test_damaged_storage_is_refused() {
         assert!(SetupCode::from_bytes(&[]).is_none());
         assert!(SetupCode::from_bytes(&[1; 5]).is_none());
+        assert!(SetupCode::from_bytes(&[1; 6]).is_some());
+        assert!(SetupCode::from_bytes(&[1; 7]).is_none());
         assert!(SetupCode::from_bytes(&[0xFF; 6]).is_none());
+    }
+
+    #[test]
+    fn test_random_bits_outside_the_code_are_dropped() {
+        // Passcode 12 345 679 and device number 0xABC, with every spare bit set.
+        let passcode = (12_345_679 | !PASSCODE_MASK).to_le_bytes();
+        let discriminator = (0xABC | !DISCRIMINATOR_MASK).to_le_bytes();
+        let [a, b, c, d] = passcode;
+        let [e, f] = discriminator;
+        let code = SetupCode::from_random([a, b, c, d, e, f]).expect("a valid code");
+        assert_eq!(code.passcode(), 12_345_679);
+        assert_eq!(code.discriminator(), 0xABC);
+    }
+
+    const CODE: [u8; SetupCode::LEN] = [1; SetupCode::LEN];
+    const INVALID: [u8; SetupCode::LEN] = [0; SetupCode::LEN];
+
+    #[derive(Default)]
+    struct Store {
+        saved: Option<Vec<u8>>,
+        load_fails: bool,
+        save_fails: bool,
+        saves: usize,
+    }
+
+    impl SetupCodeStore for Store {
+        type Error = &'static str;
+
+        fn load(&mut self) -> Result<Option<&[u8]>, Self::Error> {
+            if self.load_fails {
+                return Err("load");
+            }
+            Ok(self.saved.as_deref())
+        }
+
+        fn save(&mut self, bytes: &[u8; SetupCode::LEN]) -> Result<(), Self::Error> {
+            if self.save_fails {
+                return Err("save");
+            }
+            self.saves += 1;
+            self.saved = Some(bytes.to_vec());
+            Ok(())
+        }
+    }
+
+    fn no_random() -> [u8; SetupCode::LEN] {
+        panic!("no new code may be made")
+    }
+
+    #[test]
+    fn test_saved_code_is_used_again() {
+        let mut store = Store {
+            saved: Some(CODE.to_vec()),
+            ..Store::default()
+        };
+        let result = load_or_create(&mut store, no_random);
+        assert!(result.is_ok_and(|(code, origin)| {
+            code.to_bytes() == CODE && origin == SetupCodeOrigin::Saved
+        }));
+        assert_eq!(store.saves, 0);
+    }
+
+    #[test]
+    fn test_first_start_saves_the_first_valid_code() {
+        let mut store = Store::default();
+        let mut tries = [INVALID, CODE].into_iter();
+        let result = load_or_create(&mut store, || tries.next().expect("two tries"));
+        assert!(result.is_ok_and(|(code, origin)| {
+            code.to_bytes() == CODE && origin == SetupCodeOrigin::New
+        }));
+        assert_eq!(store.saved.as_deref(), Some(&CODE[..]));
+        assert_eq!(store.saves, 1);
+    }
+
+    #[test]
+    fn test_damaged_code_is_replaced() {
+        let mut store = Store {
+            saved: Some(INVALID.to_vec()),
+            ..Store::default()
+        };
+        let result = load_or_create(&mut store, || CODE);
+        assert!(result.is_ok_and(|(_, origin)| origin == SetupCodeOrigin::ReplacedDamaged));
+        assert_eq!(store.saved.as_deref(), Some(&CODE[..]));
+    }
+
+    #[test]
+    fn test_unreadable_storage_makes_no_new_code() {
+        let mut store = Store {
+            load_fails: true,
+            ..Store::default()
+        };
+        assert_eq!(load_or_create(&mut store, no_random).err(), Some("load"));
+        assert_eq!(store.saves, 0);
+    }
+
+    #[test]
+    fn test_code_that_cannot_be_saved_is_not_used() {
+        let mut store = Store {
+            save_fails: true,
+            ..Store::default()
+        };
+        assert_eq!(load_or_create(&mut store, || CODE).err(), Some("save"));
     }
 
     proptest! {

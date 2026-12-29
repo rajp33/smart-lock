@@ -24,20 +24,17 @@ smart-lock-core = { path = "../smart-lock-core", features = ["defmt"] }
 ## Example
 
 ```rust
-use smart_lock_core::{LockState, LockCommand};
+use smart_lock_core::{ButtonEvent, ButtonTracker};
 
-let mut state = LockState::Locked;
+let mut button = ButtonTracker::new();
+button.update(false, 0);
 
-// Start unlocking
-state = state.apply_command(LockCommand::Unlock);
-assert_eq!(state, LockState::Unlocking);
-
-// Complete the transition
-state = state.apply_command(LockCommand::Unlock);
-assert_eq!(state, LockState::Unlocked);
-
-// Check state
-assert!(!state.is_locked());
+// Down at 1000 ms, up again at 1120 ms
+assert_eq!(button.update(true, 1_000), Some(ButtonEvent::Pressed));
+assert_eq!(
+    button.update(false, 1_120),
+    Some(ButtonEvent::ShortPress { held_ms: 120 })
+);
 ```
 
 ## Testing
@@ -52,7 +49,13 @@ All tests run on the host machine - no embedded hardware required!
 
 ## Modules
 
-- `lock_state` - Lock state machine and commands
+- `controller` - The only code that may start a movement
+- `permission` - Who may lock and unlock
+- `position` - Thumb-turn switches to lock position
+- `button` - What a press of the inside button means
+- `setup_code` - The Matter setup code and how it is kept
+- `matter` - Values Matter uses
+- `lock_state` - Lock states in the companion app's protocol
 
 ## Adding New Modules
 

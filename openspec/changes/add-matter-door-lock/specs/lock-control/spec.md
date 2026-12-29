@@ -85,6 +85,7 @@ The reported position SHALL come from the thumb-turn switches and SHALL NOT be i
 - **WHEN** both switches are on, or no switches are fitted in a normal build
 - **THEN** the position SHALL be unknown
 - **AND** SHALL NOT be reported as locked
+- **AND** the log SHALL say which switch is missing, or that they contradict each other
 
 ### Requirement: Jam Detection
 
@@ -113,6 +114,14 @@ The lock SHALL move only in response to an allowed request.
 #### Scenario: Button pressed while the position is unknown
 - **WHEN** the button is pressed briefly and the position is unknown or between
 - **THEN** the request SHALL be to lock
+
+#### Scenario: Button still held when the lock starts
+- **WHEN** the lock starts while the button is held, such as after a reset
+- **THEN** that hold SHALL NOT count as a press, however soon the button is released
+
+#### Scenario: Movement ends as another request arrives
+- **WHEN** a movement is confirmed or gives up
+- **THEN** the servo SHALL be released, and SHALL drive again only for a new allowed request
 
 ### Requirement: Bench Build Without Switches
 

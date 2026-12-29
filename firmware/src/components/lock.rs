@@ -7,7 +7,7 @@
 use core::cell::{Cell, RefCell};
 
 use defmt::{info, warn};
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::select;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 #[cfg(feature = "matter")]
@@ -15,8 +15,8 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use smart_lock_core::{
-    Accepted, Action, DenyReason, Enrollment, LockController, LockEvent, LockStatus,
-    PositionFilter, Request, Requester, Sensing,
+    Accepted, Action, DenyReason, Enrollment, LockController, LockEvent, LockStatus, Position,
+    PositionFilter, Request, Requester, Sensing, SwitchFault, SwitchReading,
 };
 
 use super::ComponentRegistry;
@@ -57,9 +57,9 @@ pub static EVENTS: Channel<CriticalSectionRawMutex, LockEvent, 8> = Channel::new
 #[cfg(feature = "matter")]
 pub static STATUS_CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// An allowed movement on its way to the lock task. The controller refuses
-/// requests while the lock moves, so one slot is enough.
-static MOVE: Signal<CriticalSectionRawMutex, Action> = Signal::new();
+/// Wakes the lock task for a new movement. It carries no movement itself, so a
+/// late wake-up can't restart one that has already ended.
+static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// For sources that have nobody to enroll: the button and open Bluetooth.
 pub struct NobodyEnrolled;
@@ -90,7 +90,7 @@ pub fn request(
         cell.borrow_mut()
             .request(request, now_ms, enrollment)
             .inspect(|accepted| match accepted {
-                Accepted::Move(action) => MOVE.signal(*action),
+                Accepted::Move(_) => WAKE.signal(()),
                 Accepted::AlreadyThere | Accepted::AlreadyMoving => {}
             })
     });
@@ -109,9 +109,8 @@ pub fn request(
     // A home app shows "Locking" from the tap until it hears the state. Without a
     // movement nothing changes, so the unchanged state has to be reported.
     #[cfg(feature = "matter")]
-    match result {
-        Ok(Accepted::Move(_) | Accepted::AlreadyMoving) => {}
-        Ok(Accepted::AlreadyThere) | Err(_) => STATUS_CHANGED.signal(()),
+    if smart_lock_core::controller::needs_state_report(&result) {
+        STATUS_CHANGED.signal(());
     }
     result
 }
@@ -204,6 +203,8 @@ pub async fn lock_task(
     let mut filter = PositionFilter::new();
     let mut next_bench_warning = Instant::now();
     let mut last_look = Instant::now();
+    let mut driving: Option<Action> = None;
+    let mut known_fault: Option<SwitchFault> = None;
 
     loop {
         if BENCH_BUILD && Instant::now() >= next_bench_warning {
@@ -211,11 +212,7 @@ pub async fn lock_task(
             next_bench_warning = Instant::now() + BENCH_WARNING_INTERVAL;
         }
 
-        if let Either::First(action) = select(MOVE.wait(), Timer::after(POLL_INTERVAL)).await
-            && let Some(servo) = servo.as_mut()
-        {
-            servo.drive(action);
-        }
+        select(WAKE.wait(), Timer::after(POLL_INTERVAL)).await;
 
         let reading = if BENCH_BUILD {
             None
@@ -229,15 +226,39 @@ pub async fn lock_task(
             .checked_sub(LONGEST_NORMAL_GAP)
             .unwrap_or(Duration::MIN);
         last_look = now;
-        let event = CONTROLLER.lock(|cell| {
+        let steady = reading.map(|reading| filter.update(reading, now_ms));
+        let (event, target) = CONTROLLER.lock(|cell| {
             let mut controller = cell.borrow_mut();
             controller.add_unwatched_time(unwatched.as_millis());
-            reading
-                .and_then(|reading| {
-                    controller.position_changed(filter.update(reading, now_ms), now_ms)
-                })
-                .or_else(|| controller.tick(now_ms))
+            let event = steady
+                .and_then(|position| controller.position_changed(position, now_ms))
+                .or_else(|| controller.tick(now_ms));
+            (event, controller.moving_to())
         });
+
+        // The servo follows the controller, so it stops whenever a movement ends.
+        if target != driving {
+            driving = target;
+            if let Some(servo) = servo.as_mut() {
+                match target {
+                    Some(action) => servo.drive(action),
+                    None => servo.release(),
+                }
+            }
+        }
+
+        // A fault ends only with a steady position, so a loose wire doesn't fill the log.
+        let fault = match steady {
+            Some(Position::Unknown) => reading.and_then(SwitchReading::fault).or(known_fault),
+            Some(Position::Locked | Position::Unlocked | Position::Between) | None => None,
+        };
+        if fault != known_fault {
+            match fault {
+                Some(fault) => warn!("Position switches: {}. The position is unknown.", fault),
+                None => info!("Position switches: working again"),
+            }
+            known_fault = fault;
+        }
 
         if let Some(event) = event {
             report(event);
@@ -245,20 +266,12 @@ pub async fn lock_task(
         match event {
             Some(LockEvent::Operated { action, cause }) => {
                 info!("Lock: {} done, cause {}", action, cause);
-                release(&mut servo);
             }
             Some(LockEvent::Jammed { action, requester }) => {
                 warn!("Lock: JAMMED on {}, asked by {}", action, requester);
-                release(&mut servo);
             }
             Some(LockEvent::Denied { .. }) | None => {}
         }
         publish(registry);
-    }
-}
-
-fn release(servo: &mut Option<ServoHandle<'static>>) {
-    if let Some(servo) = servo {
-        servo.release();
     }
 }

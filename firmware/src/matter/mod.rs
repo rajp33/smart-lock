@@ -6,6 +6,7 @@
 mod door_lock;
 
 use alloc::vec;
+use alloc::vec::Vec;
 use core::pin::pin;
 
 use defmt::{error, info, warn};
@@ -42,7 +43,7 @@ use rs_matter_embassy::stack::MatterStack;
 use rs_matter_embassy::stack::wireless::BTP_BUMP_SIZE;
 use rs_matter_embassy::wireless::esp::EspWifiRadio;
 use rs_matter_embassy::wireless::{EmbassyWifi, EmbassyWifiNetwork};
-use smart_lock_core::SetupCode;
+use smart_lock_core::setup_code::{self, SetupCode, SetupCodeOrigin, SetupCodeStore};
 use static_cell::{ConstStaticCell, StaticCell};
 
 use crate::components::button::BUTTON_RESET_SIGNAL;
@@ -279,31 +280,47 @@ async fn restart() -> ! {
     esp_hal::system::software_reset()
 }
 
+/// Keeps the setup code in Matter's storage.
+struct CodeStore<'a, S> {
+    store: &'a mut S,
+    // Finding one saved item means reading past all the others, so this has to hold
+    // the largest of them: once a home is paired, its certificates.
+    buf: Vec<u8>,
+}
+
+impl<S: KvBlobStore> SetupCodeStore for CodeStore<'_, S> {
+    type Error = PersistError;
+
+    fn load(&mut self) -> Result<Option<&[u8]>, PersistError> {
+        self.store.load(SETUP_CODE_KEY, &mut self.buf)
+    }
+
+    fn save(&mut self, bytes: &[u8; SetupCode::LEN]) -> Result<(), PersistError> {
+        self.store.store(SETUP_CODE_KEY, bytes, &mut self.buf)
+    }
+}
+
 /// Read the saved setup code, or make one on the first start.
 fn load_or_create_setup_code(
     store: &mut impl KvBlobStore,
     trng: &Trng,
 ) -> Result<SetupCode, PersistError> {
-    // Finding one saved item means reading past all the others, so this has to hold
-    // the largest of them: once a home is paired, its certificates.
-    let mut buf = vec![0; KV_BUF_SIZE];
-    // After a read error, stop. A new code wouldn't match the lock's label.
-    if let Some(bytes) = store.load(SETUP_CODE_KEY, &mut buf)? {
-        if let Some(code) = SetupCode::from_bytes(bytes) {
-            return Ok(code);
-        }
-        warn!("The saved setup code is damaged. The code on the label no longer works.");
-    }
-
-    let code = loop {
+    let mut store = CodeStore {
+        store,
+        buf: vec![0; KV_BUF_SIZE],
+    };
+    let (code, origin) = setup_code::load_or_create(&mut store, || {
         let mut random = [0; SetupCode::LEN];
         trng.read(&mut random);
-        if let Some(code) = SetupCode::from_random(random) {
-            break code;
+        random
+    })?;
+    match origin {
+        SetupCodeOrigin::Saved => {}
+        SetupCodeOrigin::New => info!("Made a new setup code for this lock"),
+        SetupCodeOrigin::ReplacedDamaged => {
+            warn!("The saved setup code was damaged. The code on the label no longer works.");
         }
-    };
-    store.store(SETUP_CODE_KEY, &code.to_bytes(), &mut buf)?;
-    info!("Made a new setup code for this lock");
+    }
     Ok(code)
 }
 

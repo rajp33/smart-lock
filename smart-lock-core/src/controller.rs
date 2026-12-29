@@ -310,6 +310,14 @@ impl LockController {
         }
     }
 
+    /// Where the servo has to drive now, or `None` if it must rest.
+    pub const fn moving_to(&self) -> Option<Action> {
+        match self.movement {
+            Some(Movement { action, .. }) => Some(action),
+            None => None,
+        }
+    }
+
     /// Whether a movement is in progress.
     pub const fn is_moving(&self) -> bool {
         self.movement.is_some()
@@ -379,6 +387,17 @@ impl LockController {
         self.history[self.next_record] = Some(Record { at_ms, event });
         self.next_record = (self.next_record + 1) % HISTORY_LEN;
         event
+    }
+}
+
+/// Whether home apps need to hear the state again after this result.
+///
+/// An app shows the lock as busy from the tap until it hears the state. When no
+/// movement follows, the state doesn't change, so it has to be sent anyway.
+pub const fn needs_state_report(result: &Result<Accepted, DenyReason>) -> bool {
+    match result {
+        Ok(Accepted::Move(_) | Accepted::AlreadyMoving) => false,
+        Ok(Accepted::AlreadyThere) | Err(_) => true,
     }
 }
 
@@ -476,13 +495,15 @@ mod tests {
     }
 
     #[test]
-    fn test_unwatched_time_is_not_a_jam() {
+    fn test_unwatched_time_moves_the_deadline() {
         let mut lock = controller(Sensing::Switches, Position::Unlocked);
         ask(&mut lock, HOME, Action::Lock, 0).unwrap();
         lock.add_unwatched_time(3_000);
-        assert_eq!(lock.tick(3_000), None);
-        assert!(lock.position_changed(Position::Locked, 3_060).is_some());
-        assert_eq!(lock.status(), LockStatus::Locked);
+        assert_eq!(lock.tick(CONFIRM_TIMEOUT_MS + 2_999), None);
+        assert!(matches!(
+            lock.tick(CONFIRM_TIMEOUT_MS + 3_000),
+            Some(LockEvent::Jammed { .. })
+        ));
     }
 
     #[test]
@@ -558,6 +579,14 @@ mod tests {
             Err(DenyReason::Busy)
         );
         assert_eq!(lock.lock_state(), LockState::Unlocking);
+        assert_eq!(lock.tick(CONFIRM_TIMEOUT_MS - 1), None);
+        assert_eq!(
+            lock.tick(CONFIRM_TIMEOUT_MS),
+            Some(LockEvent::Jammed {
+                action: Action::Unlock,
+                requester: HOME,
+            })
+        );
     }
 
     #[test]
@@ -670,6 +699,7 @@ mod tests {
         assert_eq!(lock.status(), LockStatus::Unknown);
         ask(&mut lock, HOME, Action::Lock, 0).unwrap();
         assert_eq!(lock.status(), LockStatus::NotFullyLocked);
+        assert_eq!(lock.tick(ASSUMED_MOVE_MS - 1), None);
         assert_eq!(
             lock.tick(ASSUMED_MOVE_MS),
             Some(LockEvent::Operated {
@@ -688,6 +718,188 @@ mod tests {
         }
         let times: Vec<u64> = lock.history().map(|record| record.at_ms).collect();
         assert_eq!(times, (3..HISTORY_LEN as u64 + 3).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn test_request_before_the_servo_is_ready_is_refused() {
+        let mut lock = LockController::new(Sensing::Switches, false);
+        assert_eq!(
+            ask(&mut lock, HOME, Action::Lock, 0),
+            Err(DenyReason::NoServo)
+        );
+        assert_eq!(lock.moving_to(), None);
+    }
+
+    #[test]
+    fn test_open_bluetooth_works_only_in_builds_that_contain_it() {
+        for (open_bluetooth, result) in [
+            (true, Ok(Accepted::Move(Action::Lock))),
+            (false, Err(DenyReason::NotProven)),
+        ] {
+            let mut lock = LockController::new(Sensing::Switches, open_bluetooth);
+            lock.set_servo_ready();
+            assert_eq!(
+                ask(&mut lock, Requester::OpenBluetooth, Action::Lock, 0),
+                result
+            );
+        }
+    }
+
+    #[test]
+    fn test_home_removed_after_a_command_is_refused() {
+        struct Nobody;
+        impl Enrollment for Nobody {
+            fn is_enrolled(&self, _: Requester) -> bool {
+                false
+            }
+        }
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        ask(&mut lock, HOME, Action::Unlock, 0).unwrap();
+        lock.position_changed(Position::Unlocked, 400);
+        let request = Request {
+            requester: HOME,
+            action: Action::Lock,
+            started_ms: 500,
+        };
+        assert_eq!(
+            lock.request(request, 500, &Nobody),
+            Err(DenyReason::NotEnrolled)
+        );
+        assert!(!lock.is_moving());
+    }
+
+    #[test]
+    fn test_unproven_request_learns_nothing_from_the_position() {
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        assert_eq!(
+            ask(&mut lock, Requester::MatterPairing, Action::Lock, 0),
+            Err(DenyReason::NotProven)
+        );
+        assert_eq!(lock.history().count(), 1);
+        assert!(!lock.is_moving());
+    }
+
+    #[test]
+    fn test_late_repeat_is_refused_and_keeps_the_deadline() {
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        ask(&mut lock, HOME, Action::Unlock, 10_000).unwrap();
+        let late = Request {
+            requester: HOME,
+            action: Action::Unlock,
+            started_ms: 0,
+        };
+        assert_eq!(lock.request(late, 10_100, &Home), Err(DenyReason::Expired));
+        assert_eq!(lock.moving_to(), Some(Action::Unlock));
+        assert_eq!(lock.tick(10_000 + CONFIRM_TIMEOUT_MS - 1), None);
+        assert!(lock.tick(10_000 + CONFIRM_TIMEOUT_MS).is_some());
+    }
+
+    #[test]
+    fn test_reset_lets_a_started_movement_finish() {
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        ask(&mut lock, HOME, Action::Unlock, 0).unwrap();
+        lock.begin_reset();
+        for action in [Action::Unlock, Action::Lock] {
+            assert_eq!(
+                ask(&mut lock, Requester::Button, action, 100),
+                Err(DenyReason::Resetting)
+            );
+        }
+        assert_eq!(
+            lock.position_changed(Position::Unlocked, 400),
+            Some(LockEvent::Operated {
+                action: Action::Unlock,
+                cause: Cause::Requested(HOME),
+            })
+        );
+    }
+
+    #[test]
+    fn test_the_opposite_end_does_not_finish_a_movement() {
+        let mut lock = controller(Sensing::Switches, Position::Between);
+        ask(&mut lock, HOME, Action::Lock, 0).unwrap();
+        assert_eq!(lock.position_changed(Position::Unlocked, 300), None);
+        assert_eq!(lock.moving_to(), Some(Action::Lock));
+        assert_eq!(
+            lock.tick(CONFIRM_TIMEOUT_MS),
+            Some(LockEvent::Jammed {
+                action: Action::Lock,
+                requester: HOME,
+            })
+        );
+    }
+
+    #[test]
+    fn test_servo_rests_once_a_movement_ends() {
+        // Confirmed by the switches.
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        assert_eq!(lock.moving_to(), None);
+        ask(&mut lock, HOME, Action::Unlock, 0).unwrap();
+        assert_eq!(lock.moving_to(), Some(Action::Unlock));
+        lock.position_changed(Position::Unlocked, 400);
+        assert_eq!(lock.moving_to(), None);
+        // Jammed.
+        ask(&mut lock, HOME, Action::Lock, 1_000).unwrap();
+        lock.tick(1_000 + CONFIRM_TIMEOUT_MS);
+        assert_eq!(lock.moving_to(), None);
+    }
+
+    #[test]
+    fn test_steady_position_is_reported_once() {
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        assert!(lock.position_changed(Position::Unlocked, 100).is_some());
+        for now_ms in [120, 140] {
+            assert_eq!(lock.position_changed(Position::Unlocked, now_ms), None);
+        }
+        assert_eq!(lock.history().count(), 1);
+    }
+
+    #[test]
+    fn test_history_records_every_kind_of_result() {
+        let mut lock = controller(Sensing::Switches, Position::Locked);
+        ask(&mut lock, HOME, Action::Unlock, 0).unwrap();
+        lock.position_changed(Position::Unlocked, 400);
+        lock.position_changed(Position::Locked, 1_000);
+        ask(&mut lock, HOME, Action::Unlock, 2_000).unwrap();
+        lock.tick(2_000 + CONFIRM_TIMEOUT_MS);
+        assert_eq!(
+            lock.history().copied().collect::<Vec<_>>(),
+            [
+                Record {
+                    at_ms: 400,
+                    event: LockEvent::Operated {
+                        action: Action::Unlock,
+                        cause: Cause::Requested(HOME),
+                    },
+                },
+                Record {
+                    at_ms: 1_000,
+                    event: LockEvent::Operated {
+                        action: Action::Lock,
+                        cause: Cause::Manual,
+                    },
+                },
+                Record {
+                    at_ms: 2_000 + CONFIRM_TIMEOUT_MS,
+                    event: LockEvent::Jammed {
+                        action: Action::Unlock,
+                        requester: HOME,
+                    },
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn test_state_is_reported_when_no_movement_follows() {
+        for (result, report) in [
+            (Ok(Accepted::Move(Action::Lock)), false),
+            (Ok(Accepted::AlreadyMoving), false),
+            (Ok(Accepted::AlreadyThere), true),
+            (Err(DenyReason::Busy), true),
+        ] {
+            assert_eq!(needs_state_report(&result), report, "{result:?}");
+        }
     }
 
     proptest! {

@@ -193,10 +193,7 @@ impl ClusterHandler for DoorLockHandler<'_> {
         match op {
             LifecycleOp::Startup => {
                 let saved = Persist::strict(ctx.kv()).load_tlv::<u8>(OPERATING_MODE_KEY)?;
-                let mode = saved
-                    .and_then(OperatingMode::from_matter)
-                    .unwrap_or_default();
-                lock::set_remote_allowed(mode.remote_allowed());
+                lock::set_remote_allowed(OperatingMode::from_saved(saved).remote_allowed());
             }
             LifecycleOp::FactoryReset => Persist::strict(ctx.kv()).remove(OPERATING_MODE_KEY)?,
             LifecycleOp::FabricRemoval { .. }
@@ -264,9 +261,10 @@ impl ClusterHandler for DoorLockHandler<'_> {
         value: OperatingModeEnum,
     ) -> Result<(), Error> {
         let mode = OperatingMode::from_matter(value as u8).ok_or(ErrorCode::ConstraintError)?;
-        // Save first, so the lock never runs in a mode that a power cut would undo.
-        Persist::strict(ctx.kv()).store_tlv(OPERATING_MODE_KEY, mode.to_matter())?;
-        lock::set_remote_allowed(mode.remote_allowed());
+        mode.change_to(
+            |value| Persist::strict(ctx.kv()).store_tlv(OPERATING_MODE_KEY, value),
+            lock::set_remote_allowed,
+        )?;
         ctx.notify_changed();
         Ok(())
     }

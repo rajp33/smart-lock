@@ -119,7 +119,7 @@ smart-lock/
 - **Hardware Abstraction**: esp-hal (~1.3)
 - **RTOS**: esp-rtos (0.5.0)
 - **Wireless**: esp-radio (WiFi + BLE + Thread coexistence)
-- **BLE Stack**: bleps (async BLE stack)
+- **BLE Stack**: trouble-host (async Rust host, shared by phones and Matter pairing)
 - **Network Stack**: smoltcp (TCP/IP for embedded)
 - **Logging**: defmt + rtt-target
 - **Simulator**: Wokwi (for testing without hardware)

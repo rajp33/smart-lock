@@ -19,10 +19,5 @@ allow = [
     "Unicode-3.0",
 ]
 
-[[licenses.clarify]]
-crate = "bleps-dedup"
-expression = "MIT OR Apache-2.0"
-license-files = []
-
 [bans]
 multiple-versions = "warn"

@@ -1,0 +1,24 @@
+[package]
+description = "Test-only: the lock's share of the ML-KEM and ML-DSA handshake"
+edition     = "2024"
+license     = "MIT"
+name        = "pq-handshake"
+publish     = false
+version     = "0.0.0"
+
+# A workspace of its own, so the product firmware and its lockfile stay unchanged.
+[workspace]
+
+[dependencies]
+clatter = { version = "=2.3.0", default-features = false, features = ["alloc", "core"] }
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+rand_core = { version = "0.6", default-features = false }
+
+[dev-dependencies]
+rand_chacha = "0.3"
+rand_core   = { version = "0.6", features = ["getrandom"] }
+
+[profile.release]
+lto       = "fat"
+opt-level = 's'

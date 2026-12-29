@@ -46,10 +46,26 @@ jobs:
         run: cargo clippy --all-features --package smart-lock-core -- -D warnings
       - name: Test core library
         run: cargo test --all-features --package smart-lock-core --no-fail-fast
-      - name: Test vendored bleps patches
-        run: cargo test --manifest-path vendor/bleps/Cargo.toml --lib --features "async macros mtu256"
-      - name: Test vendored bleps receive regressions
-        run: cargo test --manifest-path vendor/bleps/Cargo.toml --features async --test receive_regression
+
+  lock-client-checks:
+    name: Bluetooth Test Tool
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install --yes libdbus-1-dev pkg-config
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+      - name: Lint
+        run: cargo clippy --package lock-client --all-targets -- -D warnings
+      - name: Try the attacks against a simulated lock
+        run: cargo test --package lock-client
 
   tauri-checks:
     name: Tauri Backend
@@ -88,9 +104,9 @@ jobs:
           - build: default, bench
             flags: --features bench-assumed-position
           - build: matter
-            flags: --no-default-features --features matter
+            flags: --features matter
           - build: matter, bench
-            flags: --no-default-features --features matter,bench-assumed-position
+            flags: --features matter,bench-assumed-position
     defaults:
       run:
         working-directory: firmware
@@ -132,7 +148,7 @@ jobs:
             flags: ""
             max_bytes: 2097152
           - build: matter
-            flags: --no-default-features --features matter
+            flags: --features matter
             max_bytes: 3670016
     env:
       FIRMWARE_MAX_BYTES: ${{ matrix.max_bytes }}

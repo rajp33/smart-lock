@@ -7,6 +7,7 @@ Experimental ESP32-C6 smart-lock firmware with a hardware-agnostic Rust core and
 ```
 smart-lock/
 ├── firmware/              # ESP32-C6 embedded firmware (Rust, no_std)
+├── lock-client/           # Command-line test phone, with attacks (Rust)
 ├── companion-app/         # Tauri configuration app (Rust + Svelte)
 ├── openspec/             # Design documents and specifications
 └── Cargo.toml            # Workspace root
@@ -17,22 +18,23 @@ smart-lock/
 Implemented today:
 
 - ESP32-C6 Embassy firmware initialization and component registry
-- One lock controller with a permission check, used by the button, Bluetooth and Matter. The servo moves only after an allowed request, never at power-on
+- One lock controller with a permission check, used by the button, phones and Matter. The servo moves only after an allowed request, never at power-on
 - Lock position from two thumb-turn switches on GPIO20 (locked) and GPIO21 (unlocked); the switches aren't fitted yet
 - Apple Home (Matter over Wi-Fi) as a separate build, not yet tested on hardware
 - WS2812B status LED, PN532 NFC, and DW3000 UWB probing/task foundations
-- Development-only BLE advertising and an unauthenticated GATT service for status, commands, responses, and selected text diagnostics
+- Bluetooth for enrolled phones only: quantum-safe sessions (ML-KEM and ML-DSA beside X25519 and P-256), pairing with the button and a setup code, invites, roles, one-use unlock tokens and an optional Touch ID check. Not yet tested on hardware
 - Host-testable `no_std` lock-state, component-status, and protocol logic
 - Tauri 2 + Svelte 5 starter app with frontend checks and tests
 
 Planned or incomplete:
 
-- BLE authentication and companion-app device communication
+- The companion website that talks to the lock
+- Protection of the lock's stored keys: until its own key is burned into the chip, anyone who can read the flash can read them
 - Apple Home Key authentication, and Aliro/UWB unlock flows
 - Secure-element and reed-switch integration
 - Smart-lock configuration, calibration, and diagnostics UI
 
-The BLE service is not production-safe: nearby clients can issue actuator commands without authentication. Discovery, subscriptions, disconnect behavior, and lock/unlock commands have been validated on an ESP32-C6 board from a Mac client; other clients and larger-scale interoperability have not.
+Keep the lock off a real door. The new Bluetooth service hasn't run on a board yet, its stored keys aren't protected, and its cryptography packages haven't been independently audited.
 
 ## Quick Start
 
@@ -49,11 +51,13 @@ cd firmware
 cargo build --release
 ```
 
-This build contains the open Bluetooth service. For Apple Home instead, use the `matter` build, which leaves that service out:
+This build works with the button and with phones over Bluetooth. For Apple Home as well, add the `matter` feature:
 
 ```bash
-cargo build --release --no-default-features --features matter
+cargo build --release --features matter
 ```
+
+The lock saves its keys and phones in a flash partition of their own, so install it with the table in `firmware/partitions.csv`. `cargo run --release` does that. After a change of table, erase the whole flash first.
 
 Until the thumb-turn switches are fitted, add `bench-assumed-position` to either build (`--features bench-assumed-position`, or `--features matter,bench-assumed-position`). It assumes every move succeeds, so use it only on the bench. Without it and without switches, each move is reported as a jam, and the button only ever asks to lock.
 

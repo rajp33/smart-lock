@@ -20,7 +20,7 @@ pub const fn lock_state(status: LockStatus) -> Option<u8> {
 pub const fn operation_source(cause: Cause) -> u8 {
     match cause {
         Cause::Manual => 1,
-        Cause::Requested(Requester::OpenBluetooth) => 2,
+        Cause::Requested(Requester::Phone(_)) => 2,
         Cause::Requested(Requester::Button) => 5,
         Cause::Requested(Requester::MatterHome { .. } | Requester::MatterPairing) => 7,
     }

@@ -10,18 +10,13 @@
 // If you need to test pure business logic without hardware dependencies,
 // extract it into a separate module/crate that can be tested with std.
 
-#[cfg(all(feature = "matter", feature = "open-bluetooth"))]
-compile_error!(
-    "Matter builds must leave out the open Bluetooth service: use --no-default-features --features matter"
-);
-
-#[cfg(feature = "matter")]
 extern crate alloc;
 
-#[cfg(feature = "open-bluetooth")]
-pub mod ble;
 pub mod components;
+pub mod flash;
 #[cfg(feature = "matter")]
 pub mod matter;
-#[cfg(feature = "matter")]
+pub mod phones;
+pub mod radio;
+pub mod random;
 pub mod stack_usage;

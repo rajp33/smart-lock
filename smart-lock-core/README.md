@@ -53,6 +53,8 @@ All tests run on the host machine - no embedded hardware required!
 - `permission` - Who may lock and unlock
 - `position` - Thumb-turn switches to lock position
 - `button` - What a press of the inside button means
+- `access` - Phones: pairing, keys, sessions and the encrypted store (`access` feature)
+- `ble` - Names and numbers of the Bluetooth service
 - `setup_code` - The Matter setup code and how it is kept
 - `matter` - Values Matter uses
 - `lock_state` - Lock states in the companion app's protocol

@@ -10,18 +10,14 @@ name = "smart-lock"
 path = "./src/bin/main.rs"
 
 [features]
-default = ["open-bluetooth"]
-# The development Bluetooth service. It has no authentication, so it can't be
-# combined with `matter`.
-open-bluetooth = ["dep:bleps", "esp-radio/coex"]
-# Apple Home and other Matter apps over Wi-Fi. Build with --no-default-features.
+default = []
+# Apple Home and other Matter apps over Wi-Fi, besides the phones.
 matter = [
   "dep:embassy-embedded-hal",
   "dep:portable-atomic",
   "dep:rs-matter-embassy",
-  "esp-bootloader-esp-idf/embedded-storage",
-  "esp-bootloader-esp-idf/unstable-hal",
-  # Pairing uses Wi-Fi and Bluetooth at once, on the chip's one radio.
+  "esp-radio/wifi",
+  # Phones and home pairing use Bluetooth beside Wi-Fi, on the chip's one radio.
   "esp-radio/coex",
 ]
 # Assume the lock reached its target when a move ends, because no position
@@ -30,7 +26,7 @@ bench-assumed-position = []
 
 [dependencies]
 # Core business logic (hardware-agnostic, testable with normal unit tests)
-smart-lock-core = { path = "../smart-lock-core", features = ["defmt", "protocol"] }
+smart-lock-core = { path = "../smart-lock-core", features = ["access", "defmt"] }
 
 esp-hal = { version = "~1.3", features = ["defmt", "esp32c6", "unstable"] }
 
@@ -51,23 +47,21 @@ embedded-io-async = "0.6"
 heapless = "0.9.4"
 
 defmt                  = "1.0.1"
-esp-bootloader-esp-idf = { version = "0.7.0", features = ["defmt", "esp32c6"] }
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["defmt", "embedded-storage", "esp32c6", "unstable-hal"] }
 
-bleps = { path = "../vendor/bleps", optional = true, features = [
-  "async",
-  "macros",
-  "mtu256",
-] }
+trouble-host = { version = "0.8", default-features = false, features = ["default-packet-pool", "defmt", "derive", "gatt", "peripheral"] }
+qrcodegen-no-heap = "1.8"
+rand_core = { version = "0.6", default-features = false }
+embedded-storage = "0.3"
 critical-section = "1.2.0"
 embedded-io = { version = "0.7.1", features = ["defmt"] }
-esp-alloc = { version = "0.12.0", features = ["defmt"] }
+esp-alloc = { version = "0.12.0", features = ["defmt", "internal-heap-stats"] }
 esp-radio = { version = "1.0.0-rc.0", features = [
   "ble",
   "defmt",
   "esp-alloc",
   "esp32c6",
   "unstable",
-  "wifi",
 ] }
 rtt-target = { version = "0.6.2", features = ["defmt"] }
 static_cell = "2.1"

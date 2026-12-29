@@ -4,6 +4,7 @@
 //! The LED uses the RMT peripheral for precise timing of the WS2812B protocol.
 
 use defmt::{info, warn};
+use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, Receiver, Sender};
 use embassy_time::{Duration, Timer};
@@ -18,6 +19,9 @@ use super::ComponentRegistry;
 
 /// Maximum LED brightness to prevent excessive current draw
 const MAX_BRIGHTNESS: u8 = 128;
+
+/// Half a period of the blue pulse that shows that pairing is open.
+const PULSE: Duration = Duration::from_millis(500);
 
 /// Status indications that can be shown on the LED
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,9 +179,24 @@ pub async fn led_task(registry: &'static ComponentRegistry, mut handle: LedHandl
 
     // Process commands from channel
     let receiver: Receiver<'_, CriticalSectionRawMutex, LedCommand, 4> = LED_CHANNEL.receiver();
+    let mut pairing = false;
+    let mut lit = false;
 
     loop {
-        let cmd = receiver.receive().await;
+        let cmd = if pairing {
+            match select(receiver.receive(), Timer::after(PULSE)).await {
+                Either::First(cmd) => cmd,
+                Either::Second(()) => {
+                    lit = !lit;
+                    handle.set_color(if lit { Rgb::BLUE } else { Rgb::OFF });
+                    continue;
+                }
+            }
+        } else {
+            receiver.receive().await
+        };
+        pairing = matches!(cmd, LedCommand::ShowStatus(StatusIndication::Pairing));
+        lit = pairing;
         match cmd {
             LedCommand::SetColor(color) => {
                 handle.set_color(color);

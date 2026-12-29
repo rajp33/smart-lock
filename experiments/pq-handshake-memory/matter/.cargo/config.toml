@@ -1,0 +1,20 @@
+[build]
+rustflags = [
+  "-C", "link-arg=-Tlinkall.x",
+  # Required to obtain backtraces.
+  "-C", "force-frame-pointers",
+  # Smaller software crypto, as rs-matter-embassy's ESP32 examples use.
+  "--cfg", "sha2_backend_soft=\"compact\"",
+  "--cfg", "aes_backend_soft=\"compact\"",
+]
+target = "riscv32imac-unknown-none-elf"
+
+[target.riscv32imac-unknown-none-elf]
+# Same runner as firmware/, so installing works the same way.
+runner = "probe-rs run --chip=esp32c6 --preverify --always-print-stacktrace --no-location --catch-hardfault"
+
+[env]
+# IPv6 table sizes Matter needs, from rs-matter-embassy's ESP32 examples.
+XARXA_IFACE_ADDR_COUNT = "5"
+XARXA_ROUTE_COUNT = "19"
+XARXA_SLAAC_PREFIX_COUNT = "3"

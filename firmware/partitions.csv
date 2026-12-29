@@ -1,0 +1,7 @@
+# Name,   Type, SubType,   Offset,   Size
+# Same as the default table, but the program stops at 4 MB to make room for "phones".
+nvs,      data, nvs,       0x9000,   0x6000
+phy_init, data, phy,       0xf000,   0x1000
+factory,  app,  factory,   0x10000,  0x3f0000
+# The lock's keys and its 16 phones: two 4 KB sectors for each of 17 records.
+phones,   data, undefined, 0x400000, 0x22000

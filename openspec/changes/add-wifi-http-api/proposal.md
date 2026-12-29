@@ -106,7 +106,7 @@ Per `project.md` Phase 2, WiFi HTTP API is an optional enhancement after BLE GAT
 1. **HTTP library choice**: Should we use `picoserve` (Embassy-native), `smoltcp` raw, or another solution?
    - **Recommendation:** Research `picoserve` first—it's designed for Embassy and async HTTP
 2. **Authentication**: Should HTTP endpoints require authentication?
-   - **Recommendation:** Phase 1: No auth (local network only). Phase 2: Add simple token auth
+   - **Decided by `add-ble-authentication`:** Yes. Lock and unlock need the same proven phone session and the same permission check as Bluetooth, from the first version. No endpoint may move the lock without them
 3. **mDNS discovery**: Should the device advertise via mDNS (e.g., `smartlock-xxxx.local`)?
    - **Recommendation:** Nice-to-have, defer to future enhancement
 4. **Concurrent connections**: How many simultaneous HTTP connections to support?

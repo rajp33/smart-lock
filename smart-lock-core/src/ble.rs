@@ -1,112 +1,43 @@
-//! Stable BLE UUIDs and bounded transport constants shared with clients.
+//! The Bluetooth service that phones use. Shared with the test tool.
 
-pub const SERVICE_UUID: &str = "12345678-1234-1234-1234-123456789abc";
-pub const STATUS_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789001";
-pub const COMMAND_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789002";
-pub const RESPONSE_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789003";
-pub const LOGS_CHAR_UUID: &str = "12345678-1234-1234-1234-123456789004";
-pub const MAX_CONNECTIONS: usize = 1;
-pub const IDLE_TIMEOUT_SECS: u64 = 5 * 60;
+/// The service, as advertised.
+pub const SERVICE_UUID: u128 = 0x4db54a1d_8b4d_4962_9026_9c064f60ffd4;
+/// Phones write pieces of messages here.
+pub const TO_LOCK_UUID: u128 = 0xc275b3a7_4aeb_4042_8393_bf288f73925f;
+/// The lock sends pieces of messages here, as notifications.
+pub const FROM_LOCK_UUID: u128 = 0xee8d4c6f_1c23_4e72_a829_d77853079987;
+/// Phones that can be connected at once.
+pub const MAX_CONNECTIONS: usize = 3;
 
-/// Tracks one client connection and decides when firmware should end it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct ConnectionMonitor {
-    last_activity_ms: Option<u64>,
-    disconnect_requested: bool,
-}
+/// The company number that Bluetooth sets aside for tests. The advertisement
+/// carries one byte under it.
+pub const FLAGS_COMPANY: u16 = 0xFFFF;
+/// Set in that byte while a new phone can pair.
+pub const FLAG_PAIRING: u8 = 1;
 
-impl ConnectionMonitor {
-    /// Create a monitor with no connected client.
-    pub const fn new() -> Self {
-        Self {
-            last_activity_ms: None,
-            disconnect_requested: false,
-        }
-    }
-
-    /// Record the current link state, starting the idle timer on connection.
-    pub fn update(&mut self, connected: bool, now_ms: u64) {
-        if !connected {
-            *self = Self::new();
-        } else if self.last_activity_ms.is_none() {
-            self.last_activity_ms = Some(now_ms);
-        }
-    }
-
-    /// Restart the idle timer after a read, write, or notification.
-    pub fn record_activity(&mut self, now_ms: u64) {
-        self.last_activity_ms = Some(now_ms);
-    }
-
-    /// Return `true` once when the connected client has been idle too long.
-    pub fn take_idle_disconnect(&mut self, now_ms: u64) -> bool {
-        let idle = self
-            .last_activity_ms
-            .is_some_and(|last| now_ms.saturating_sub(last) >= IDLE_TIMEOUT_SECS * 1000);
-        idle && self.take_manual_disconnect()
-    }
-
-    /// Return `true` once per connection when a local override may end it.
-    pub fn take_manual_disconnect(&mut self) -> bool {
-        let accepted = self.last_activity_ms.is_some() && !self.disconnect_requested;
-        self.disconnect_requested |= accepted;
-        accepted
-    }
+/// The advertised name, from the last two bytes of the chip's address.
+pub const fn device_name(mac: [u8; 6]) -> [u8; 14] {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut name = *b"SmartLock-0000";
+    name[10] = HEX[(mac[4] >> 4) as usize];
+    name[11] = HEX[(mac[4] & 15) as usize];
+    name[12] = HEX[(mac[5] >> 4) as usize];
+    name[13] = HEX[(mac[5] & 15) as usize];
+    name
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TIMEOUT_MS: u64 = IDLE_TIMEOUT_SECS * 1000;
-
     #[test]
-    fn test_idle_time_does_not_accumulate_without_a_client() {
-        let mut monitor = ConnectionMonitor::new();
-        monitor.update(false, 0);
-        assert!(!monitor.take_idle_disconnect(TIMEOUT_MS * 2));
-        monitor.update(true, TIMEOUT_MS * 2);
-        assert!(!monitor.take_idle_disconnect(TIMEOUT_MS * 2 + 1));
+    fn test_name_ends_in_the_chip_address() {
+        assert_eq!(&device_name([0, 1, 2, 3, 0x0a, 0xbc]), b"SmartLock-0ABC");
     }
 
     #[test]
-    fn test_idle_disconnect_is_requested_once_at_timeout() {
-        let mut monitor = ConnectionMonitor::new();
-        monitor.update(true, 1000);
-        assert!(!monitor.take_idle_disconnect(1000 + TIMEOUT_MS - 1));
-        assert!(monitor.take_idle_disconnect(1000 + TIMEOUT_MS));
-        assert!(!monitor.take_idle_disconnect(1000 + TIMEOUT_MS + 1));
-    }
-
-    #[test]
-    fn test_activity_restarts_idle_time() {
-        let mut monitor = ConnectionMonitor::new();
-        monitor.update(true, 0);
-        monitor.record_activity(TIMEOUT_MS - 1);
-        monitor.update(true, TIMEOUT_MS);
-        assert!(!monitor.take_idle_disconnect(TIMEOUT_MS));
-        assert!(monitor.take_idle_disconnect(TIMEOUT_MS * 2 - 1));
-    }
-
-    #[test]
-    fn test_manual_disconnect_requires_a_client_and_fires_once() {
-        let mut monitor = ConnectionMonitor::new();
-        assert!(!monitor.take_manual_disconnect());
-        monitor.update(true, 0);
-        assert!(monitor.take_manual_disconnect());
-        assert!(!monitor.take_manual_disconnect());
-        assert!(!monitor.take_idle_disconnect(TIMEOUT_MS));
-    }
-
-    #[test]
-    fn test_reconnect_starts_a_fresh_connection() {
-        let mut monitor = ConnectionMonitor::new();
-        monitor.update(true, 0);
-        assert!(monitor.take_idle_disconnect(TIMEOUT_MS));
-        monitor.update(false, TIMEOUT_MS + 1);
-        monitor.update(true, TIMEOUT_MS + 2);
-        assert!(!monitor.take_idle_disconnect(TIMEOUT_MS + 3));
-        assert!(monitor.take_idle_disconnect(TIMEOUT_MS * 2 + 2));
+    fn test_the_old_open_service_is_not_reused() {
+        let old = 0x12345678_1234_1234_1234_123456789abc_u128;
+        assert!(![SERVICE_UUID, TO_LOCK_UUID, FROM_LOCK_UUID].contains(&old));
     }
 }

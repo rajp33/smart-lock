@@ -26,6 +26,18 @@ pub enum Sensing {
     Assumed,
 }
 
+/// What phones are told about the lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct LockReport {
+    /// The state, as in [`LockController::status`].
+    pub status: LockStatus,
+    /// The last movement was not confirmed.
+    pub jammed: bool,
+    /// Whether switches measure the position. Otherwise it is only assumed.
+    pub measured: bool,
+}
+
 /// What caused a change of position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -112,7 +124,6 @@ struct Movement {
 #[derive(Debug)]
 pub struct LockController {
     sensing: Sensing,
-    open_bluetooth: bool,
     servo_ready: bool,
     remote_allowed: bool,
     resetting: bool,
@@ -125,13 +136,9 @@ pub struct LockController {
 
 impl LockController {
     /// Create a controller. It never asks for a movement by itself.
-    ///
-    /// `open_bluetooth` must be true only in development builds that contain
-    /// the unauthenticated Bluetooth service.
-    pub const fn new(sensing: Sensing, open_bluetooth: bool) -> Self {
+    pub const fn new(sensing: Sensing) -> Self {
         Self {
             sensing,
-            open_bluetooth,
             servo_ready: false,
             remote_allowed: true,
             resetting: false,
@@ -186,7 +193,6 @@ impl LockController {
             resetting: self.resetting,
             remote_allowed: self.remote_allowed,
             servo_ready: self.servo_ready,
-            open_bluetooth: self.open_bluetooth,
         };
         let Request {
             requester, action, ..
@@ -328,6 +334,15 @@ impl LockController {
         self.jammed
     }
 
+    /// What phones are told about the lock.
+    pub const fn report(&self) -> LockReport {
+        LockReport {
+            status: self.status(),
+            jammed: self.is_jammed(),
+            measured: matches!(self.sensing, Sensing::Switches),
+        }
+    }
+
     /// The state to report. It is never "locked" while the lock is moving.
     pub const fn status(&self) -> LockStatus {
         if self.is_moving() {
@@ -424,7 +439,7 @@ mod tests {
     const HOME: Requester = Requester::MatterHome { fabric: 1, node: 7 };
 
     fn controller(sensing: Sensing, start: Position) -> LockController {
-        let mut lock = LockController::new(sensing, false);
+        let mut lock = LockController::new(sensing);
         lock.set_servo_ready();
         lock.position_changed(start, 0);
         lock
@@ -550,7 +565,7 @@ mod tests {
 
     #[test]
     fn test_start_up_never_moves_or_reports_an_operation() {
-        let mut lock = LockController::new(Sensing::Switches, false);
+        let mut lock = LockController::new(Sensing::Switches);
         lock.set_servo_ready();
         assert_eq!(lock.status(), LockStatus::Unknown);
         assert_eq!(lock.tick(60_000), None);
@@ -721,28 +736,20 @@ mod tests {
     }
 
     #[test]
+    fn test_report_says_whether_the_position_is_measured() {
+        for (sensing, measured) in [(Sensing::Switches, true), (Sensing::Assumed, false)] {
+            assert_eq!(LockController::new(sensing).report().measured, measured);
+        }
+    }
+
+    #[test]
     fn test_request_before_the_servo_is_ready_is_refused() {
-        let mut lock = LockController::new(Sensing::Switches, false);
+        let mut lock = LockController::new(Sensing::Switches);
         assert_eq!(
             ask(&mut lock, HOME, Action::Lock, 0),
             Err(DenyReason::NoServo)
         );
         assert_eq!(lock.moving_to(), None);
-    }
-
-    #[test]
-    fn test_open_bluetooth_works_only_in_builds_that_contain_it() {
-        for (open_bluetooth, result) in [
-            (true, Ok(Accepted::Move(Action::Lock))),
-            (false, Err(DenyReason::NotProven)),
-        ] {
-            let mut lock = LockController::new(Sensing::Switches, open_bluetooth);
-            lock.set_servo_ready();
-            assert_eq!(
-                ask(&mut lock, Requester::OpenBluetooth, Action::Lock, 0),
-                result
-            );
-        }
     }
 
     #[test]

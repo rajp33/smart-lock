@@ -272,7 +272,7 @@ The CI firmware size budget sums the ELF `text` and initialized `data` load foot
 
 ## Emulator Tests
 
-`emulator-tests/run.sh` runs the real Matter firmware in Espressif's emulator, with virtual parts for the button, servo, thumb turn and position switches, and a Matter controller in place of the home app. See `emulator-tests/README.md` for what it covers and which tools it needs. GitHub runs it on every pull request.
+`emulator-tests/run.sh` runs the real Matter firmware in Espressif's emulator, with virtual parts for the button, servo, thumb turn, position switches, NFC reader and UWB radio, and a Matter controller in place of the home app. See `emulator-tests/README.md` for what it covers and which tools it needs. GitHub runs it on every pull request.
 
 ## Current Hardware Baseline
 

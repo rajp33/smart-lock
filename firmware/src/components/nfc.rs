@@ -34,7 +34,11 @@ const PN532_PN532TOHOST: u8 = 0xD5;
 /// PN532 Commands
 const PN532_COMMAND_GETFIRMWAREVERSION: u8 = 0x02;
 const PN532_COMMAND_SAMCONFIGURATION: u8 = 0x14;
+const PN532_COMMAND_RFCONFIGURATION: u8 = 0x32;
 const PN532_COMMAND_INLISTPASSIVETARGET: u8 = 0x4A;
+
+/// RFConfiguration item that holds the numbers of retries.
+const PN532_RF_MAX_RETRIES: u8 = 0x05;
 
 /// Maximum UID length for ISO14443A cards (7 bytes for double-size UID)
 pub const MAX_UID_LEN: usize = 7;
@@ -240,6 +244,22 @@ impl<'d> NfcHandle<'d> {
         Ok(())
     }
 
+    /// Report "no card" after a few tries. By default the PN532 tries forever
+    /// and never answers, which looks like a broken connection.
+    pub fn limit_card_search(&mut self) -> Result<(), ()> {
+        // The first two are the defaults for card types the lock doesn't use.
+        let cmd = [
+            PN532_COMMAND_RFCONFIGURATION,
+            PN532_RF_MAX_RETRIES,
+            0xFF,
+            0x01,
+            0x01,
+        ];
+        let mut response = [0u8; 8];
+        self.process_command(&cmd, &mut response)?;
+        Ok(())
+    }
+
     /// Get firmware version.
     pub fn get_firmware_version(&mut self) -> Result<(u8, u8, u8), ()> {
         let cmd = [PN532_COMMAND_GETFIRMWAREVERSION];
@@ -262,11 +282,12 @@ impl<'d> NfcHandle<'d> {
         let len = self.process_command(&cmd, &mut response)?;
 
         // Response: [cmd+1] [NbTg] [Tg] [SENS_RES] [SEL_RES] [NFCIDLength] [NFCID1...]
-        if len >= 6 && response[1] >= 1 {
-            let uid_len = response[5] as usize;
-            if uid_len > 0 && uid_len <= MAX_UID_LEN && len >= 6 + uid_len {
+        // SENS_RES is two bytes long.
+        if len >= 7 && response[1] >= 1 {
+            let uid_len = response[6] as usize;
+            if uid_len > 0 && uid_len <= MAX_UID_LEN && len >= 7 + uid_len {
                 let mut uid = [0u8; MAX_UID_LEN];
-                uid[..uid_len].copy_from_slice(&response[6..6 + uid_len]);
+                uid[..uid_len].copy_from_slice(&response[7..7 + uid_len]);
                 return Ok(Some((uid, uid_len)));
             }
         }
@@ -356,6 +377,9 @@ pub fn probe_nfc(mut i2c: I2c<'_, esp_hal::Blocking>) -> Option<NfcHandle<'_>> {
     match handle.get_firmware_version() {
         Ok((ic, ver, rev)) => {
             info!("PN532 detected: IC={:02X} Ver={}.{}", ic, ver, rev);
+            if handle.limit_card_search().is_err() {
+                warn!("PN532 kept its default search, so a missing card reads as an error");
+            }
             Some(handle)
         }
         Err(_) => {

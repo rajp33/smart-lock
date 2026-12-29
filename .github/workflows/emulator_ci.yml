@@ -48,7 +48,7 @@ jobs:
           key: ${{ matrix.build }}
           workspaces: |
             . -> emulator-tests/build/firmware
-            emulator-tests/parts/deadbolt -> ../../build/parts
+            emulator-tests/parts -> ../build/parts
       - name: Install espflash and defmt-print
         uses: taiki-e/install-action@v2
         with:
@@ -60,9 +60,9 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/espressif/esp-emulator/v$EMULATOR/install.sh" -o "$RUNNER_TEMP/install.sh"
           sh "$RUNNER_TEMP/install.sh" --version "$EMULATOR"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - name: Test the deadbolt part
-        working-directory: emulator-tests/parts/deadbolt
-        run: cargo test --locked
+      - name: Test the virtual parts
+        working-directory: emulator-tests/parts
+        run: CARGO_TARGET_DIR=../build/parts cargo test --locked
       - name: Test the lock
         run: emulator-tests/run.sh ${{ matrix.build }}
       - name: Keep the logs

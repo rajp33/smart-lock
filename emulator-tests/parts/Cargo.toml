@@ -1,0 +1,18 @@
+# Virtual parts, compiled to WebAssembly and loaded by the emulator. Their own
+# workspace, so they add nothing to the lock's dependencies.
+[workspace]
+resolver = "3"
+members = ["deadbolt", "dw3000", "pn532"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+esp-part = { git = "https://github.com/espressif/esp-emulator", tag = "v1.6.0" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

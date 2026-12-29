@@ -4,6 +4,11 @@
     "deadbolt": {
       "module": "build/deadbolt.wasm",
       "pins": { "SERVO": 22, "LOCKED": 20, "UNLOCKED": 21 }
+    },
+    "nfc": { "module": "build/pn532.wasm", "pins": { "SDA": 18, "SCL": 19 } },
+    "uwb": {
+      "module": "build/dw3000.wasm",
+      "pins": { "SCK": 4, "MISO": 5, "MOSI": 6, "CS": 7, "RST": 8 }
     }
   }
 }

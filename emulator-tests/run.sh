@@ -29,9 +29,11 @@ part() { # name, manifest
   CARGO_TARGET_DIR=$build/parts cargo build --release --locked --target wasm32-unknown-unknown --manifest-path "$2"
   cp "$build/parts/wasm32-unknown-unknown/release/$1.wasm" "$build/"
 }
-part deadbolt parts/deadbolt/Cargo.toml
+for name in deadbolt dw3000 pn532; do
+  part "$name" "parts/$name/Cargo.toml"
+done
 # The button is Espressif's own. It comes with the source of the part library.
-library=$(cargo metadata --locked --format-version 1 --manifest-path parts/deadbolt/Cargo.toml |
+library=$(cargo metadata --locked --format-version 1 --manifest-path parts/Cargo.toml |
   python3 -c 'import json, sys; print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"] == "esp-part"))')
 part pushbutton "$(dirname "$library")/../examples/parts/pushbutton/Cargo.toml"
 

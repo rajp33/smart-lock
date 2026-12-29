@@ -1,0 +1,9 @@
+{
+  "parts": {
+    "button": { "module": "build/pushbutton.wasm", "pins": { "A": 0 } },
+    "deadbolt": {
+      "module": "build/deadbolt.wasm",
+      "pins": { "SERVO": 22, "LOCKED": 20, "UNLOCKED": 21 }
+    }
+  }
+}

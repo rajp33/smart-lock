@@ -55,32 +55,63 @@ async function connect(options = {}) {
     });
     node.connect(options);
     if (!node.initialized) await node.events.initialized;
+    // The library leaves out reports of a state it already knows, which is what
+    // a home app needs after a repeated command. This hears every report.
+    await node.getInteractionClient().subscribeAttribute({
+        endpointId: 1,
+        clusterId: DoorLock.id,
+        attribute: DoorLock.attributes.lockState,
+        minIntervalFloorSeconds: 0,
+        maxIntervalCeilingSeconds: 60,
+        keepSubscriptions: true,
+        listener: value => send({ report: "everyLockState", value }),
+    });
+}
+
+function pairingOptions(code) {
+    const { shortDiscriminator, passcode } = ManualPairingCodeCodec.decode(code);
+    return {
+        commissioning: {
+            regulatoryLocation: GeneralCommissioning.RegulatoryLocationType.IndoorOutdoor,
+            regulatoryCountryCode: "XX",
+        },
+        discovery: {
+            identifierData: { shortDiscriminator },
+            discoveryCapabilities: { ble: true },
+            timeout: Seconds(30),
+        },
+        passcode,
+    };
 }
 
 const actions = {
+    // Proves the setup code like a phone that starts to pair, then sends a
+    // command before the lock belongs to a home.
+    async lockWhilePairing({ code }) {
+        const session = await controller.connectPaseChannel(pairingOptions(code));
+        try {
+            const client = await controller.createInteractionClient(session);
+            await client.invoke({
+                endpointId: 1,
+                clusterId: DoorLock.id,
+                command: DoorLock.commands.lockDoor,
+                request: {},
+                asTimedRequest: true,
+            });
+        } finally {
+            await session.initiateClose();
+        }
+    },
     async pair({ code, ssid, password }) {
-        const { shortDiscriminator, passcode } = ManualPairingCodeCodec.decode(code);
-        await controller.commissionNode(
-            {
-                commissioning: {
-                    regulatoryLocation: GeneralCommissioning.RegulatoryLocationType.IndoorOutdoor,
-                    regulatoryCountryCode: "XX",
-                    wifiNetwork: { wifiSsid: ssid, wifiCredentials: password },
-                },
-                discovery: {
-                    identifierData: { shortDiscriminator },
-                    discoveryCapabilities: { ble: true },
-                    timeout: Seconds(60),
-                },
-                passcode,
-            },
-            { connectNodeAfterCommissioning: false },
-        );
+        const options = pairingOptions(code);
+        options.commissioning.wifiNetwork = { wifiSsid: ssid, wifiCredentials: password };
+        await controller.commissionNode(options, { connectNodeAfterCommissioning: false });
         await connect();
     },
     connect,
     lock: () => lockCluster().commands.lockDoor({}),
     unlock: () => lockCluster().commands.unlockDoor({}),
+    forget: () => controller.removeNode(nodeId(), false),
     // Asks the lock itself and doesn't answer from what it reported before.
     state: () => lockCluster().attributes.lockState.get(true),
 };
@@ -95,4 +126,5 @@ for await (const line of createInterface({ input: process.stdin })) {
             error => send({ id, error: `${error.constructor.name}: ${error.message}`, code: error.code }),
         );
 }
+await controller.close();
 process.exit(0);

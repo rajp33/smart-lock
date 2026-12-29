@@ -15,6 +15,9 @@ compile_error!(
     "Matter builds must leave out the open Bluetooth service: use --no-default-features --features matter"
 );
 
+#[cfg(feature = "matter")]
+extern crate alloc;
+
 #[cfg(feature = "open-bluetooth")]
 pub mod ble;
 pub mod components;

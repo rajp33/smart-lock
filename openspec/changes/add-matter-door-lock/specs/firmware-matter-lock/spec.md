@@ -108,6 +108,10 @@ Holding the inside button for 10 seconds SHALL erase all home pairings, saved Wi
 - **THEN** no home pairing SHALL be erased
 - **AND** the servo SHALL NOT move
 
+#### Scenario: Hold while saved data can't be read
+- **WHEN** the lock can't read its setup code at start-up and the button is held for 10 seconds
+- **THEN** the lock SHALL erase all of Matter's saved data, including the setup code, and restart with a new setup code
+
 ### Requirement: No Unauthenticated Control
 
 A build with the `matter` feature SHALL NOT include the unauthenticated Bluetooth command service.

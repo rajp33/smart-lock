@@ -5,6 +5,7 @@
 
 mod door_lock;
 
+use alloc::vec;
 use core::pin::pin;
 
 use defmt::{error, info, warn};
@@ -30,7 +31,9 @@ use rs_matter_embassy::matter::dm::devices::test::{DAC_PRIVKEY, TEST_DEV_ATT, TE
 use rs_matter_embassy::matter::dm::endpoints::ROOT_ENDPOINT_ID;
 use rs_matter_embassy::matter::dm::{Async, Dataver, EmptyHandler, Endpoint, Node};
 use rs_matter_embassy::matter::pairing::{BasicCommData, DevCommData};
-use rs_matter_embassy::matter::persist::{KvBlobStore, PersistError, VENDOR_KEYS_START};
+use rs_matter_embassy::matter::persist::{
+    KV_BUF_SIZE, KvBlobStore, PersistError, VENDOR_KEYS_START,
+};
 use rs_matter_embassy::matter::utils::init::InitMaybeUninit;
 use rs_matter_embassy::matter::{clusters, devices};
 use rs_matter_embassy::persist::SeqMapKvBlobStore;
@@ -55,9 +58,6 @@ const LOCK_ENDPOINT_ID: u16 = 1;
 
 /// Where the setup code is saved. A button reset leaves it alone.
 const SETUP_CODE_KEY: u16 = VENDOR_KEYS_START + 1;
-
-/// Longest value read while looking up the setup code.
-const SETUP_CODE_BUFFER: usize = 64;
 
 /// Wait before restarting after Matter stopped with an error.
 const RESTART_DELAY: Duration = Duration::from_secs(10);
@@ -140,7 +140,10 @@ pub async fn run(registry: &'static ComponentRegistry, peripherals: MatterPeriph
     };
     let setup_code = match load_or_create_setup_code(&mut store, &trng) {
         Ok(code) => code,
-        Err(error) => without_matter(&error).await,
+        Err(error) => {
+            drop(store);
+            unreadable_storage(&mut flash, &error).await
+        }
     };
 
     let stack = STACK.uninit().init_with(MatterStack::init(
@@ -233,12 +236,7 @@ pub async fn run(registry: &'static ComponentRegistry, peripherals: MatterPeriph
             }
         }
     }
-    // Let a movement that is under way finish before the restart cuts it off.
-    while lock::is_moving() {
-        Timer::after_millis(20).await;
-    }
-    warn!("Restarting");
-    esp_hal::system::software_reset()
+    restart().await
 }
 
 /// Report why Matter can't run, and leave the button and servo to their tasks.
@@ -250,12 +248,45 @@ async fn without_matter(error: &impl core::fmt::Debug) -> ! {
     core::future::pending().await
 }
 
+/// Leave the button and servo to their tasks until the button is held for 10 s.
+/// Then erase all of Matter's storage and restart.
+///
+/// The setup code goes too, because it can't be read. Without this, nothing the
+/// owner can do at the lock would bring Matter back.
+async fn unreadable_storage(
+    flash: &mut Flash<'static, Blocking>,
+    error: &impl core::fmt::Debug,
+) -> ! {
+    error!(
+        "Matter can't read its storage. Hold the button for 10 s to erase it. The lock then gets a new setup code: {}",
+        defmt::Debug2Format(error)
+    );
+    BUTTON_RESET_SIGNAL.wait().await;
+    warn!("Button reset: erasing Matter's storage");
+    lock::begin_reset();
+    if let Err(error) = erase_store(flash) {
+        error!("Erase failed: {}", defmt::Debug2Format(&error));
+    }
+    restart().await
+}
+
+/// Restart the chip, once a movement that is under way has finished.
+async fn restart() -> ! {
+    while lock::is_moving() {
+        Timer::after_millis(20).await;
+    }
+    warn!("Restarting");
+    esp_hal::system::software_reset()
+}
+
 /// Read the saved setup code, or make one on the first start.
 fn load_or_create_setup_code(
     store: &mut impl KvBlobStore,
     trng: &Trng,
 ) -> Result<SetupCode, PersistError> {
-    let mut buf = [0; SETUP_CODE_BUFFER];
+    // Finding one saved item means reading past all the others, so this has to hold
+    // the largest of them: once a home is paired, its certificates.
+    let mut buf = vec![0; KV_BUF_SIZE];
     // After a read error, stop. A new code wouldn't match the lock's label.
     if let Some(bytes) = store.load(SETUP_CODE_KEY, &mut buf)? {
         if let Some(code) = SetupCode::from_bytes(bytes) {
@@ -288,6 +319,17 @@ fn open_store<'a>(
     let len = nvs.len();
     let region = nvs.as_flash_region(flash)?;
     Ok(SeqMapKvBlobStore::new(BlockingAsync::new(region), 0..len))
+}
+
+/// Erases Matter's storage, including the setup code.
+fn erase_store(flash: &mut Flash<'static, Blocking>) -> Result<(), PartitionError> {
+    let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
+    let table = read_partition_table(flash, &mut buf)?;
+    let nvs = table
+        .find_partition(PartitionType::Data(DataPartitionSubType::Nvs))?
+        .ok_or(PartitionError::Invalid)?;
+    let len = nvs.len();
+    nvs.as_flash_region(flash)?.erase(0, len)
 }
 
 /// Logs free heap and never-used main stack. Never returns.

@@ -125,7 +125,7 @@ Build with `bench-assumed-position` until the thumb-turn switches are fitted, an
 
 1. Power the board on. The servo must not move.
 2. Press the button briefly. The first press locks, because the position is unknown. The next press unlocks.
-3. Press twice quickly. The second press is refused as busy, and the first move finishes.
+3. Press twice quickly. The second press doesn't move the servo again, and the first move finishes.
 4. Hold the button for 4 seconds and release it. The servo must not move.
 
 ### Matter Checklist

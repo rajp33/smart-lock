@@ -62,7 +62,7 @@ pub enum DenyReason {
     Resetting,
     /// A home app has turned off remote operation.
     RemoteOff,
-    /// The lock is already moving.
+    /// The lock is already moving the other way.
     Busy,
     /// The servo is not available.
     NoServo,
@@ -83,7 +83,7 @@ pub trait Enrollment {
 pub struct Conditions {
     /// The current time.
     pub now_ms: u64,
-    /// The lock is moving.
+    /// The lock is moving, and not to where this request wants it.
     pub moving: bool,
     /// The lock is erasing its pairings.
     pub resetting: bool,

@@ -91,7 +91,7 @@ pub fn request(
             .request(request, now_ms, enrollment)
             .inspect(|accepted| match accepted {
                 Accepted::Move(action) => MOVE.signal(*action),
-                Accepted::AlreadyThere => {}
+                Accepted::AlreadyThere | Accepted::AlreadyMoving => {}
             })
     });
     match result {
@@ -110,7 +110,7 @@ pub fn request(
     // movement nothing changes, so the unchanged state has to be reported.
     #[cfg(feature = "matter")]
     match result {
-        Ok(Accepted::Move(_)) => {}
+        Ok(Accepted::Move(_) | Accepted::AlreadyMoving) => {}
         Ok(Accepted::AlreadyThere) | Err(_) => STATUS_CHANGED.signal(()),
     }
     result

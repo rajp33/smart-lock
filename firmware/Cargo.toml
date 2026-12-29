@@ -21,6 +21,8 @@ matter = [
   "dep:rs-matter-embassy",
   "esp-bootloader-esp-idf/embedded-storage",
   "esp-bootloader-esp-idf/unstable-hal",
+  # Pairing uses Wi-Fi and Bluetooth at once, on the chip's one radio.
+  "esp-radio/coex",
 ]
 # Assume the lock reached its target when a move ends, because no position
 # switches are fitted. For the bench only, never on a door.

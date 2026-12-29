@@ -93,7 +93,7 @@ Service: 12345678-1234-1234-1234-123456789abc
 
 **Rationale:**
 - Decouples BLE handling from component logic
-- Reuses existing component channels (SERVO_CHANNEL, LED_CHANNEL)
+- Lock and unlock go through the shared lock controller; the LED uses LED_CHANNEL
 - Async-friendly, non-blocking
 
 ### Decision 5: Single Connection Mode
@@ -130,7 +130,7 @@ firmware/src/
 3. Deserialize JSON to Command enum
 4. Route to appropriate handler:
    - GetStatus → Read registry, serialize Response
-   - Lock/Unlock → Send to SERVO_CHANNEL
+   - Lock/Unlock → Ask the shared lock controller
    - SetLedColor → Send to LED_CHANNEL
 5. Write Response to Response characteristic
 6. Notify subscribed clients

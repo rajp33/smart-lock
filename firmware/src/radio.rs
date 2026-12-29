@@ -13,7 +13,7 @@ use esp_hal::peripherals::{ADC1, BT, FLASH, RNG};
 use esp_hal::rng::TrngSource;
 use esp_radio::ble::controller::BleConnector;
 use static_cell::StaticCell;
-use trouble_host::prelude::{ExternalController, HostResources};
+use trouble_host::prelude::{Address, ExternalController, HostResources};
 
 use crate::components::button::BUTTON_RESET_SIGNAL;
 use crate::components::{ComponentRegistry, lock};
@@ -70,6 +70,7 @@ pub async fn run(registry: &'static ComponentRegistry, peripherals: RadioPeriphe
         ExternalController::<_, COMMAND_SLOTS>::new(connector),
         BLE.init_with(HostResources::new),
     )
+    .set_random_address(matter_address())
     .build();
     let mut runner = ble.runner();
     let bluetooth = pin!(async {
@@ -116,6 +117,20 @@ pub async fn run(registry: &'static ComponentRegistry, peripherals: RadioPeriphe
     }
     warn!("Restarting");
     esp_hal::system::software_reset()
+}
+
+/// The Bluetooth address that Matter pairing uses. It stays the same for a lock.
+///
+/// Phones use the chip's own address. With a single address, a phone that finds
+/// the lock could connect in Matter's turn and find the wrong service.
+fn matter_address() -> Address {
+    let mut address: [u8; 6] = esp_hal::efuse::base_mac_address()
+        .as_bytes()
+        .try_into()
+        .expect("6-byte address");
+    address.reverse();
+    address[5] |= 0xC0; // Marks a random address that doesn't change
+    Address::random(address)
 }
 
 /// Wait for the 10-second hold, then stop all requests and forget the phones.

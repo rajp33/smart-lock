@@ -18,7 +18,7 @@ use smart_lock_core::ble::{
 use trouble_host::att::{AttClient, AttCmd, AttReq};
 use trouble_host::prelude::*;
 
-use super::{AIR_SLICE, Air, Phones, calculate, now_ms};
+use super::{AIR_SLICE, Air, MAX_CONNECTIONS, Phones, calculate, now_ms};
 use crate::components::lock;
 use crate::random::ChipRng;
 
@@ -36,7 +36,7 @@ const NOTIFY_OVERHEAD: usize = 3;
 type Pool = DefaultPacketPool;
 type Link<'a, 'b> = GattConnection<'a, 'b, Pool>;
 
-#[gatt_server]
+#[gatt_server(connections_max = MAX_CONNECTIONS)]
 struct Server {
     lock: LockService,
 }
@@ -282,7 +282,11 @@ async fn advertise<'p, C: Controller>(
             .map_err(|_| FULL)?;
     let advertiser = peripheral
         .advertise(
-            &Default::default(),
+            &AdvertisementParameters {
+                // Matter has the other address.
+                own_addr_kind: Some(AddrKind::PUBLIC),
+                ..Default::default()
+            },
             Advertisement::ConnectableScannableUndirected {
                 adv_data: &adv_data[..adv_len],
                 scan_data: &scan_data[..scan_len],

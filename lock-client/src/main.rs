@@ -4,6 +4,7 @@ mod attacks;
 mod bluetooth;
 mod link;
 mod phone;
+mod relay;
 #[cfg(test)]
 mod simulator;
 
@@ -16,7 +17,9 @@ use smart_lock_core::access::crypto::PairingCode;
 use tokio::time::Instant;
 
 use bluetooth::Bluetooth;
+use link::{Air, Link};
 use phone::{Client, Phone};
+use relay::Relay;
 
 const HELP: &str = "\
 A test phone for the Smart Lock.
@@ -38,6 +41,7 @@ Options:
   --as <phone>    Act as another test phone. The default is \"mac\"
   --name <name>   This phone's name on the lock, when pairing
   --lock <name>   Use the lock with this Bluetooth name
+  --via <address> Use a lock in the emulator, through its bridge
 
 Test phones are saved in ~/.smart-lock-client without protection.";
 
@@ -45,6 +49,7 @@ struct Options {
     phone: String,
     name: Option<String>,
     lock: Option<String>,
+    via: Option<String>,
     words: Vec<String>,
 }
 
@@ -54,6 +59,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options> {
         phone: "mac".into(),
         name: None,
         lock: None,
+        via: None,
         words: Vec::new(),
     };
     while let Some(arg) = args.next() {
@@ -63,6 +69,7 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options> {
             "--as" => options.phone = value()?,
             "--name" => options.name = Some(value()?),
             "--lock" => options.lock = Some(value()?),
+            "--via" => options.via = Some(value()?),
             "--help" => options.words = vec!["help".into()],
             _ => options.words.push(arg),
         }
@@ -72,6 +79,30 @@ fn options(args: impl Iterator<Item = String>) -> Result<Options> {
         bail!("--as takes letters, digits, - and _");
     }
     Ok(options)
+}
+
+/// The way to the lock.
+enum Way {
+    Bluetooth(Bluetooth),
+    Relay(Relay),
+}
+
+impl Way {
+    async fn find(options: &Options) -> Result<Self> {
+        Ok(match &options.via {
+            Some(address) => Way::Relay(Relay(address.clone())),
+            None => Way::Bluetooth(Bluetooth::find(options.lock.as_deref()).await?),
+        })
+    }
+}
+
+impl Air for Way {
+    async fn connect(&self) -> Result<Link> {
+        match self {
+            Way::Bluetooth(way) => way.connect().await,
+            Way::Relay(way) => way.connect().await,
+        }
+    }
 }
 
 fn show_status(status: &Value) {
@@ -155,7 +186,7 @@ async fn run_client(client: &mut Client, words: &[&str]) -> Result<()> {
     Ok(())
 }
 
-async fn measure(air: &Bluetooth, phone: &Phone) -> Result<()> {
+async fn measure(air: &impl Air, phone: &Phone) -> Result<()> {
     let mut times = Vec::new();
     for round in 1..=10 {
         let start = Instant::now();
@@ -193,7 +224,7 @@ async fn run() -> Result<bool> {
         // Saved first, so that a second try after a failure uses the same keys.
         let mut phone = saved.unwrap_or_else(Phone::new);
         phone.save(&path)?;
-        let air = Bluetooth::find(options.lock.as_deref()).await?;
+        let air = Way::find(&options).await?;
         let name = options.name.as_deref().unwrap_or(&options.phone);
         let mut client = phone.pair(&air, &code, name).await?;
         phone.save(&path)?;
@@ -207,7 +238,7 @@ async fn run() -> Result<bool> {
     let phone = saved
         .filter(|phone| phone.paired.is_some())
         .with_context(|| format!("\"{}\" isn't paired yet. Try: help", options.phone))?;
-    let air = Bluetooth::find(options.lock.as_deref()).await?;
+    let air = Way::find(&options).await?;
     match words[..] {
         ["time"] => measure(&air, &phone).await?,
         ["attack"] => {

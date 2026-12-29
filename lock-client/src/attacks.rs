@@ -58,7 +58,8 @@ async fn hangs_up(mut link: Link, within: Duration) -> Result<()> {
 async fn hangs_up_at(link: Link, limit_ms: u64) -> Result<()> {
     let start = Instant::now();
     let limit = Duration::from_millis(limit_ms);
-    hangs_up(link, limit + MARGIN).await?;
+    // The emulator's clock runs a little slow.
+    hangs_up(link, limit + limit / 10 + MARGIN).await?;
     ensure!(
         start.elapsed() + MARGIN >= limit,
         "the lock disconnected after only {} s",

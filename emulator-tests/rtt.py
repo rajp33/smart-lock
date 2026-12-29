@@ -72,8 +72,13 @@ class GdbClient:
             self.buffer += chunk
 
     def ask(self, payload):
+        """Send a memory command and return its answer."""
         self.send(payload)
-        return self.receive()
+        while True:
+            reply = self.receive()
+            # A report that the chip stopped can still arrive after the command.
+            if not reply.startswith((b"S", b"T")):
+                return reply
 
     def stop(self):
         self.socket.sendall(b"\x03")
@@ -118,7 +123,8 @@ class RttReader(threading.Thread):
         threading.Thread(target=self.copy_lines, daemon=True).start()
         try:
             gdb = GdbClient(self.port)
-            gdb.ask(b"?")
+            gdb.send(b"?")
+            gdb.receive()
             while True:
                 self.poll(gdb)
                 gdb.resume()

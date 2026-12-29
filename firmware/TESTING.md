@@ -270,6 +270,10 @@ cargo clippy --no-default-features --features matter -- -D warnings
 
 The CI firmware size budget sums the ELF `text` and initialized `data` load footprint. It does not use the debug ELF's on-disk byte count, which includes debug and symbol metadata that is not flashed. Zero-initialized `bss` is RAM usage and is also excluded from the flash budget.
 
+## Emulator Tests
+
+`emulator-tests/run.sh` runs the real Matter firmware in Espressif's emulator, with virtual parts for the button, servo, thumb turn, position switches, NFC reader and UWB radio, and a Matter controller in place of the home app. See `emulator-tests/README.md` for what it covers and which tools it needs. GitHub runs it on every pull request.
+
 ## Current Hardware Baseline
 
 The GPIO0 button-to-GPIO22 servo lock/unlock path has been verified on ESP32-C6 hardware. BLE discovery, status, notifications, reconnect, the five-minute idle timeout, lock/unlock commands with servo movement, and the three-second button override have also been verified there. The DW3000 UWB module is detected, but ranging, NFC, and LED behavior still require their own hardware verification; successful compilation is not evidence that those integrations work electrically.

@@ -1,0 +1,73 @@
+name: Emulated Lock
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**/README.md"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  emulator-tests:
+    name: Emulator Tests (${{ matrix.build }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [bench, switches]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          target: wasm32-unknown-unknown
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Enable caching
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.build }}
+          workspaces: |
+            . -> emulator-tests/build/firmware
+            emulator-tests/parts -> ../build/parts
+      - name: Install espflash and defmt-print
+        uses: taiki-e/install-action@v2
+        with:
+          tool: espflash@4.0.1,defmt-print@1.2.0
+      - name: Install the emulator
+        env:
+          EMULATOR: 1.6.0
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/espressif/esp-emulator/v$EMULATOR/install.sh" -o "$RUNNER_TEMP/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$EMULATOR"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Test the virtual parts
+        working-directory: emulator-tests/parts
+        run: CARGO_TARGET_DIR=../build/parts cargo test --locked
+      - name: Test the lock
+        run: emulator-tests/run.sh ${{ matrix.build }}
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: emulator-logs-${{ matrix.build }}
+          path: emulator-tests/build/logs

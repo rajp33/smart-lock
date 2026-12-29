@@ -1,6 +1,6 @@
 # Smart Lock
 
-Experimental ESP32-C6 smart-lock firmware with a hardware-agnostic Rust core and a Tauri/Svelte companion-app scaffold.
+Experimental ESP32-C6 smart-lock firmware with a hardware-agnostic Rust core and a companion website.
 
 ## Project Structure
 
@@ -8,7 +8,7 @@ Experimental ESP32-C6 smart-lock firmware with a hardware-agnostic Rust core and
 smart-lock/
 ├── firmware/              # ESP32-C6 embedded firmware (Rust, no_std)
 ├── lock-client/           # Command-line test phone, with attacks (Rust)
-├── companion-app/         # Tauri configuration app (Rust + Svelte)
+├── companion-app/         # Companion website (Svelte, with the core in WebAssembly)
 ├── openspec/             # Design documents and specifications
 └── Cargo.toml            # Workspace root
 ```
@@ -24,15 +24,14 @@ Implemented today:
 - WS2812B status LED, PN532 NFC, and DW3000 UWB probing/task foundations
 - Bluetooth for enrolled phones only: quantum-safe sessions (ML-KEM and ML-DSA beside X25519 and P-256), pairing with the button and a setup code, invites, roles, one-use unlock tokens and an optional Touch ID check. Not yet tested on hardware
 - Host-testable `no_std` lock-state, component-status, and protocol logic
-- Tauri 2 + Svelte 5 starter app with frontend checks and tests
+- Companion website for pairing, locking, unlocking, activity and access. Tested against a simulated lock, not yet with the real one
 
 Planned or incomplete:
 
-- The companion website that talks to the lock
 - Protection of the lock's stored keys: until its own key is burned into the chip, anyone who can read the flash can read them
 - Apple Home Key authentication, and Aliro/UWB unlock flows
 - Secure-element and reed-switch integration
-- Smart-lock configuration, calibration, and diagnostics UI
+- Servo setup, sensor checks and the list of parts, in the firmware and on the website
 
 Keep the lock off a real door. The new Bluetooth service hasn't run on a board yet, its stored keys aren't protected, and its cryptography packages haven't been independently audited.
 
@@ -41,7 +40,7 @@ Keep the lock off a real door. The new Bluetooth service hasn't run on a board y
 ### Prerequisites
 
 - Rust stable for the host crates; the firmware pins 1.101.0 in `firmware/rust-toolchain.toml`
-- Bun (for companion app frontend)
+- Bun, the `wasm32-unknown-unknown` Rust target and `wasm-bindgen-cli` (for the website, see `companion-app/README.md`)
 - ESP32-C6 development board
 
 ### Building the Firmware
@@ -61,12 +60,13 @@ The lock saves its keys and phones in a flash partition of their own, so install
 
 Until the thumb-turn switches are fitted, add `bench-assumed-position` to either build (`--features bench-assumed-position`, or `--features matter,bench-assumed-position`). It assumes every move succeeds, so use it only on the bench. Without it and without switches, each move is reported as a jam, and the button only ever asks to lock.
 
-### Running the Companion App
+### Running the Website
 
 ```bash
 cd companion-app
 bun install --frozen-lockfile
-bun run tauri dev
+bun run wasm
+bun run dev:demo   # with a pretend lock; "bun run dev" uses a real one
 ```
 
 ### Building Both
@@ -78,11 +78,8 @@ cargo test --all-features --package smart-lock-core
 # Firmware cross-build
 (cd firmware && cargo build --release)
 
-# Frontend checks
-(cd companion-app && bun run check && bun run lint && bun run test)
-
-# Full desktop bundle (requires Tauri platform dependencies)
-(cd companion-app && bun run tauri build)
+# Website checks and build
+(cd companion-app && bun run wasm && bun run check && bun run lint && bun run test && bun run build)
 ```
 
 ## Development Setup
@@ -105,8 +102,6 @@ Hooks run only for relevant changed files. Rust checks are split by host and emb
 ## Development Philosophy
 
 Build and test features incrementally. Each hardware component can be added one at a time, enabling iterative development without requiring all hardware upfront.
-
-The intended companion app will adapt to detected components; the current UI is still the Tauri starter screen.
 
 ## License
 

@@ -251,7 +251,7 @@ mod tests {
 
 ## CI/CD Integration
 
-`.github/workflows/rust_ci.yml` deliberately separates host core checks, the host Tauri backend, and the embedded firmware. Run equivalent local checks with:
+`.github/workflows/rust_ci.yml` deliberately separates host core checks and the embedded firmware. Run equivalent local checks with:
 
 ```bash
 # Repository root: host-testable behavior

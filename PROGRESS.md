@@ -22,7 +22,7 @@ Recorded checklist for the repository's test, lint, CI, and developer-documentat
 - Frontend: `cd companion-app && bun run check && bun run lint && bun run format:check && bun run test`
 - All staged-file hooks: `lefthook run pre-commit`
 
-CI keeps host core, Tauri backend, and ESP32-C6 firmware checks in separate jobs so target configuration cannot leak between them. The firmware budget uses loadable `text + data`, excluding debug metadata and zero-initialized RAM.
+CI keeps host core, the companion website, and ESP32-C6 firmware checks in separate jobs so target configuration cannot leak between them. The firmware budget uses loadable `text + data`, excluding debug metadata and zero-initialized RAM.
 
 Latest local security audit: `cargo deny check` completed with 0 vulnerabilities and 0 errors; it reports only the repository's existing duplicate-version/source warnings.
 

@@ -6,7 +6,7 @@ pre-commit:
       run: cargo fmt --all -- --check
     rust-clippy:
       glob: "**/*.rs"
-      run: cargo clippy --all-features --package smart-lock-core -- -D warnings && cargo clippy --manifest-path companion-app/src-tauri/Cargo.toml --all-targets -- -D warnings && (cd firmware && cargo clippy -- -D warnings && cargo clippy --features matter -- -D warnings)
+      run: cargo clippy --all-features --package smart-lock-core -- -D warnings && cargo clippy --manifest-path companion-app/wasm/Cargo.toml --all-features --all-targets -- -D warnings && (cd firmware && cargo clippy -- -D warnings && cargo clippy --features matter -- -D warnings)
     core-test:
       glob: "smart-lock-core/**/*.rs"
       run: cargo test --all-features --package smart-lock-core --no-fail-fast

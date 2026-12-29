@@ -842,7 +842,8 @@ mod tests {
         assert_eq!(
             link.status(&mut lock),
             json!({
-                "result": "status", "lock": "locked", "jammed": false, "role": "owner",
+                "result": "status", "lock": "locked", "jammed": false,
+                "measured": true, "role": "owner",
                 "passkey": false, "keys_protected": false,
             })
         );

@@ -4,7 +4,7 @@
 //! Matter dependency, so the mapping can be tested on a computer.
 
 use crate::controller::{Cause, LockStatus};
-use crate::permission::{Action, Requester};
+use crate::permission::Requester;
 
 /// Matter `LockState` value, or `None` for null.
 pub const fn lock_state(status: LockStatus) -> Option<u8> {
@@ -13,14 +13,6 @@ pub const fn lock_state(status: LockStatus) -> Option<u8> {
         LockStatus::NotFullyLocked => Some(0),
         LockStatus::Locked => Some(1),
         LockStatus::Unlocked => Some(2),
-    }
-}
-
-/// Matter `LockOperationTypeEnum` value.
-pub const fn operation_type(action: Action) -> u8 {
-    match action {
-        Action::Lock => 0,
-        Action::Unlock => 1,
     }
 }
 
@@ -60,6 +52,34 @@ impl OperatingMode {
         }
     }
 
+    /// The mode to start in, from the saved value.
+    ///
+    /// A value that makes no sense keeps home apps out until one of them sets
+    /// the mode again.
+    pub const fn from_saved(saved: Option<u8>) -> Self {
+        match saved {
+            None => OperatingMode::Normal,
+            Some(value) => match Self::from_matter(value) {
+                Some(mode) => mode,
+                None => OperatingMode::NoRemoteLockUnlock,
+            },
+        }
+    }
+
+    /// Switch to this mode: save it, then apply it.
+    ///
+    /// If saving fails, nothing is applied, so the lock never runs in a mode
+    /// that a power cut would undo.
+    pub fn change_to<E>(
+        self,
+        save: impl FnOnce(u8) -> Result<(), E>,
+        set_remote_allowed: impl FnOnce(bool),
+    ) -> Result<(), E> {
+        save(self.to_matter())?;
+        set_remote_allowed(self.remote_allowed());
+        Ok(())
+    }
+
     /// The Matter `OperatingModeEnum` value.
     pub const fn to_matter(self) -> u8 {
         match self {
@@ -95,8 +115,6 @@ mod tests {
         assert_eq!(operation_source(Cause::Manual), 1);
         assert_eq!(operation_source(Cause::Requested(Requester::Button)), 5);
         assert_eq!(operation_source(Cause::Requested(home)), 7);
-        assert_eq!(operation_type(Action::Lock), 0);
-        assert_eq!(operation_type(Action::Unlock), 1);
     }
 
     #[test]
@@ -109,6 +127,41 @@ mod tests {
                 assert_eq!(mode.to_matter(), value);
             }
         }
+    }
+
+    #[test]
+    fn test_saved_mode_survives_a_restart() {
+        for mode in [OperatingMode::Normal, OperatingMode::NoRemoteLockUnlock] {
+            let mut saved = None;
+            let mut remote_allowed = None;
+            let result: Result<(), ()> = mode.change_to(
+                |value| {
+                    saved = Some(value);
+                    Ok(())
+                },
+                |allowed| remote_allowed = Some(allowed),
+            );
+            assert_eq!(result, Ok(()));
+            assert_eq!(remote_allowed, Some(mode.remote_allowed()));
+            assert_eq!(OperatingMode::from_saved(saved), mode);
+        }
+        assert_eq!(OperatingMode::from_saved(None), OperatingMode::Normal);
+    }
+
+    #[test]
+    fn test_damaged_saved_mode_keeps_home_apps_out() {
+        assert_eq!(
+            OperatingMode::from_saved(Some(0xFF)),
+            OperatingMode::NoRemoteLockUnlock
+        );
+    }
+
+    #[test]
+    fn test_mode_is_not_applied_when_saving_fails() {
+        let mut applied = false;
+        let result = OperatingMode::Normal.change_to(|_| Err("full"), |_| applied = true);
+        assert_eq!(result, Err("full"));
+        assert!(!applied);
     }
 
     #[test]

@@ -17,6 +17,8 @@ matter = [
   "dep:portable-atomic",
   "dep:rs-matter-embassy",
   "esp-radio/wifi",
+  # Phones and home pairing use Bluetooth beside Wi-Fi, on the chip's one radio.
+  "esp-radio/coex",
 ]
 # Assume the lock reached its target when a move ends, because no position
 # switches are fitted. For the bench only, never on a door.

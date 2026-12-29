@@ -16,8 +16,8 @@ Logic naturally gets *written* where the hardware is. A developer adding debounc
 policy, or a state transition writes it inside `firmware/src/components/*.rs` next to the
 peripheral it drives — and it works. Nothing fails. But it is now untestable: `firmware` is
 `no_std` on `riscv32imac`, cannot run `cargo test`, and CI only builds it. The same logic in
-`smart-lock-core` gets ordinary unit tests, the proptest suite in
-`smart-lock-core/tests/lock_state_properties.rs`, and host-speed iteration.
+`smart-lock-core` gets ordinary unit tests, the property tests in
+`smart-lock-core/src/controller.rs`, and host-speed iteration.
 
 `smart-lock-core/tests/architecture.rs` already enforces the *dependency direction*
 (core must not depend on firmware) and the no_std declaration. It cannot detect logic

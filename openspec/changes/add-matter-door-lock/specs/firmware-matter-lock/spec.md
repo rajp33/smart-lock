@@ -72,6 +72,10 @@ The lock SHALL support the Normal and No Remote Lock/Unlock operating modes.
 - **WHEN** a home sets No Remote Lock/Unlock and the lock restarts
 - **THEN** the mode SHALL still be set
 
+#### Scenario: Saved mode is damaged
+- **WHEN** the saved mode has a value that makes no sense
+- **THEN** home apps SHALL NOT lock or unlock until one of them sets the mode again
+
 ### Requirement: Unique Setup Code
 
 Each lock SHALL use its own random setup code. The public Matter test code SHALL NOT be used in a lock build.

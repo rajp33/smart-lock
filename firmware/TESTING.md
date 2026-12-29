@@ -44,9 +44,9 @@ mod tests {
 
     #[test]
     fn test_my_logic() {
-        let state = LockState::Locked;
-        let new_state = state.apply_command(LockCommand::Unlock);
-        assert_eq!(new_state, LockState::Unlocking);
+        let mut button = ButtonTracker::new();
+        button.update(false, 0);
+        assert_eq!(button.update(true, 20), Some(ButtonEvent::Pressed));
     }
 }
 ```
@@ -68,28 +68,18 @@ The core library is designed to be:
 - **Hardware-agnostic** - Business logic separated from hardware concerns
 - **Well-tested** - Comprehensive unit test coverage
 
-### Example: Lock State Machine
+### Example: Button
 
-The `lock_state` module demonstrates the pattern:
+The `button` module demonstrates the pattern:
 
 ```rust
-// In smart-lock-core/src/lock_state.rs
+// In smart-lock-core/src/button.rs
 
-pub enum LockState {
-    Locked,
-    Unlocked,
-    Locking,
-    Unlocking,
-    Error,
-}
+pub struct ButtonTracker { /* ... */ }
 
-impl LockState {
-    pub fn apply_command(self, command: LockCommand) -> Self {
-        // Pure logic, no hardware access
-        match (self, command) {
-            (LockState::Locked, LockCommand::Unlock) => LockState::Unlocking,
-            // ... more state transitions
-        }
+impl ButtonTracker {
+    pub fn update(&mut self, is_down: bool, now_ms: u64) -> Option<ButtonEvent> {
+        // Pure logic: the caller reads the pin and the clock
     }
 }
 
@@ -233,39 +223,28 @@ When adding a new feature:
 ## Example Test Suite
 
 ```rust
-// smart-lock-core/src/lock_state.rs
+// smart-lock-core/src/button.rs
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_lock_unlock_cycle() {
-        let mut state = LockState::Locked;
-        state = state.apply_command(LockCommand::Unlock);
-        assert_eq!(state, LockState::Unlocking);
+    fn test_short_press_is_reported_on_release() {
+        let mut button = ButtonTracker::new();
+        button.update(false, 0);
+        button.update(true, 1_000);
+        assert_eq!(
+            button.update(false, 1_120),
+            Some(ButtonEvent::ShortPress { held_ms: 120 })
+        );
     }
 
     #[test]
-    fn test_reset_from_any_state() {
-        let states = [
-            LockState::Unlocked,
-            LockState::Error,
-            LockState::Locking,
-        ];
-
-        for state in states {
-            let result = state.apply_command(LockCommand::Reset);
-            assert_eq!(result, LockState::Locked);
-        }
-    }
-
-    #[test]
-    fn test_invalid_transitions() {
-        // Test that invalid commands are handled gracefully
-        let state = LockState::Locked;
-        let result = state.apply_command(LockCommand::Lock);
-        assert_eq!(result, LockState::Locked);
+    fn test_button_held_since_start_up_is_not_a_press() {
+        let mut button = ButtonTracker::new();
+        assert_eq!(button.update(true, 20), None);
+        assert_eq!(button.update(false, 40), None);
     }
 }
 ```

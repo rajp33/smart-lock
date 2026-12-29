@@ -232,7 +232,8 @@ async fn main(_spawner: Spawner) {
 
 /// Opens Matter's storage in the flash partition set aside for settings (NVS).
 ///
-/// The lock firmware doesn't use that partition.
+/// The default lock firmware doesn't use that partition, but its Matter build does. Erase the
+/// flash when switching between that build and this one.
 fn open_store<'a>(flash: &'a mut Flash<'static, Blocking>) -> impl KvBlobStore + 'a {
     let mut buf = [0u8; PARTITION_TABLE_MAX_LEN];
     let table = read_partition_table(flash, &mut buf).expect("partition table reads");

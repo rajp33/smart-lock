@@ -40,6 +40,41 @@ pub struct SwitchReading {
     pub unlocked: SwitchLine,
 }
 
+/// What is wrong with the switches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum SwitchFault {
+    /// The switch at the locked end is missing or its wire is broken.
+    LockedEndDisconnected,
+    /// The switch at the unlocked end is missing or its wire is broken.
+    UnlockedEndDisconnected,
+    /// Neither switch answers.
+    BothDisconnected,
+    /// Both switches see the magnet, which is impossible.
+    Contradiction,
+}
+
+impl SwitchReading {
+    /// Why this reading gives no position, or `None` if it gives one.
+    pub const fn fault(self) -> Option<SwitchFault> {
+        match (self.locked, self.unlocked) {
+            (SwitchLine::Disconnected, SwitchLine::Disconnected) => {
+                Some(SwitchFault::BothDisconnected)
+            }
+            (SwitchLine::Disconnected, SwitchLine::On | SwitchLine::Off) => {
+                Some(SwitchFault::LockedEndDisconnected)
+            }
+            (SwitchLine::On | SwitchLine::Off, SwitchLine::Disconnected) => {
+                Some(SwitchFault::UnlockedEndDisconnected)
+            }
+            (SwitchLine::On, SwitchLine::On) => Some(SwitchFault::Contradiction),
+            (SwitchLine::On, SwitchLine::Off)
+            | (SwitchLine::Off, SwitchLine::On)
+            | (SwitchLine::Off, SwitchLine::Off) => None,
+        }
+    }
+}
+
 /// Where the thumb turn is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -199,6 +234,58 @@ mod tests {
         assert_eq!(filter.update(LOCKED, 70), Position::Locked);
         // The glitch must not count toward a later one.
         assert_eq!(filter.update(NEITHER, 200), Position::Locked);
+    }
+
+    #[test]
+    fn test_every_steady_reading_replaces_the_last() {
+        const NO_UNLOCKED_SWITCH: SwitchReading = SwitchReading {
+            locked: SwitchLine::On,
+            unlocked: SwitchLine::Disconnected,
+        };
+        for (reading, position) in [
+            (UNLOCKED, Position::Unlocked),
+            (NEITHER, Position::Between),
+            (NO_UNLOCKED_SWITCH, Position::Unknown),
+        ] {
+            let mut filter = PositionFilter::new();
+            filter.update(LOCKED, 0);
+            assert_eq!(filter.update(LOCKED, 50), Position::Locked);
+            filter.update(reading, 100);
+            assert_eq!(filter.update(reading, 149), Position::Locked);
+            assert_eq!(filter.update(reading, 150), position);
+        }
+    }
+
+    #[test]
+    fn test_fault_exists_exactly_when_the_position_is_unknown() {
+        let lines = [SwitchLine::On, SwitchLine::Off, SwitchLine::Disconnected];
+        for locked in lines {
+            for unlocked in lines {
+                let reading = SwitchReading { locked, unlocked };
+                assert_eq!(
+                    reading.fault().is_some(),
+                    Position::from(reading) == Position::Unknown,
+                    "{reading:?}"
+                );
+            }
+        }
+        assert_eq!(BOTH.fault(), Some(SwitchFault::Contradiction));
+    }
+
+    #[test]
+    fn test_fault_names_the_switch_at_the_right_end() {
+        let missing = SwitchLine::Disconnected;
+        for (locked, unlocked, fault) in [
+            (missing, SwitchLine::On, SwitchFault::LockedEndDisconnected),
+            (
+                SwitchLine::On,
+                missing,
+                SwitchFault::UnlockedEndDisconnected,
+            ),
+            (missing, missing, SwitchFault::BothDisconnected),
+        ] {
+            assert_eq!(SwitchReading { locked, unlocked }.fault(), Some(fault));
+        }
     }
 
     #[test]

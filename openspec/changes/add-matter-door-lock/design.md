@@ -58,7 +58,7 @@ The lock reads each line with a weak pull in both directions. A connected switch
 
 A reading must hold for 50 ms before it counts. A move has 2 seconds to be confirmed. Both are starting values to tune on the hardware.
 
-Matter shows Locked, Unlocked, Not Fully Locked (between, or moving), or no value (unknown). How Apple Home displays "no value" isn't known and is checked on the bench.
+Matter shows Locked, Unlocked, Not Fully Locked (between, or moving), or no value (unknown). Apple Home displays "no value" as unlocked (seen on the bench, iOS 27).
 
 ### Bench builds without switches are marked as such
 
@@ -86,7 +86,7 @@ The lock makes a random code and a random device number at first start, saves th
 
 ## Risks / Trade-offs
 
-- **Memory.** The light test had 26,588 bytes of heap free at the lowest, with 165,864 bytes of main stack unused. The Bluetooth handshake was measured on the board at up to 67,208 bytes of stack and 49,752 bytes of heap, 117 KB together. → Matter builds have a 200 KB heap instead of the light's 100 KB, and an 80 KB main stack. From those separate measurements, about 78 KB should remain beside the handshake. Measure it on the board. Stop and report if less than 60 KB would remain.
+- **Memory.** The light test had 26,588 bytes of heap free at the lowest, with 165,864 bytes of main stack unused. The Bluetooth handshake was measured on the board at up to 67,208 bytes of stack and 49,752 bytes of heap, 117 KB together. → Matter builds have a 200 KB heap instead of the light's 100 KB, and an 80 KB main stack. Measured on the board while pairing: at least 129,316 bytes of heap and 65,464 bytes of main stack stayed unused. Less the handshake's 117 KB, about 78 KB remains. The handshake's stack alone doesn't fit on the main stack, so it has to run on heap memory. Measure both running together with the Bluetooth change. Stop and report if less than 60 KB would remain.
 - **Flash size.** The Matter build is about 1.75 MB, and the default build 1.16 MB. → The default limit stays at 2,097,152 bytes. Matter builds get 3,670,016 bytes (3.5 MB), which leaves room for two copies in 8 MB.
 - **Long calculations.** Matter's calculations can hold the processor, so the lock might look at its switches late. → Time in which it couldn't look doesn't count toward the jam limit.
 - **Damaged storage.** Matter can't start if its saved data can't be read. → The button keeps working, and a 10-second hold erases the saved homes.

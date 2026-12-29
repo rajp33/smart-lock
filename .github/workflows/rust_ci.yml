@@ -77,8 +77,20 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
   firmware-checks:
-    name: ESP32-C6 Firmware
+    name: ESP32-C6 Firmware (${{ matrix.build }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: default
+            flags: ""
+          - build: default, bench
+            flags: --features bench-assumed-position
+          - build: matter
+            flags: --no-default-features --features matter
+          - build: matter, bench
+            flags: --no-default-features --features matter,bench-assumed-position
     defaults:
       run:
         working-directory: firmware
@@ -96,9 +108,9 @@ jobs:
         with:
           workspaces: firmware
       - name: Build firmware
-        run: cargo build --release
+        run: cargo build --release ${{ matrix.flags }}
       - name: Lint firmware
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --release ${{ matrix.flags }} -- -D warnings
 
   security-audit:
     name: Security Audit
@@ -110,10 +122,20 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
 
   firmware-size-budget:
-    name: Firmware Size Budget
+    name: Firmware Size Budget (${{ matrix.build }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: default
+            flags: ""
+            max_bytes: 2097152
+          - build: matter
+            flags: --no-default-features --features matter
+            max_bytes: 3670016
     env:
-      FIRMWARE_MAX_BYTES: 2097152
+      FIRMWARE_MAX_BYTES: ${{ matrix.max_bytes }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -127,7 +149,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Build firmware (release)
         working-directory: firmware
-        run: cargo build --release
+        run: cargo build --release ${{ matrix.flags }}
       - name: Check firmware load footprint
         working-directory: firmware
         run: |

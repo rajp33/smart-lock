@@ -4,11 +4,23 @@ members = [
     "firmware",
     "companion-app/src-tauri", "smart-lock-core",
 ]
-exclude = ["vendor/bleps"]
+exclude = ["matter-light-test", "vendor/bleps"]
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+
+# Matter relies on unreleased versions of these. Cargo applies them to every
+# build in this workspace, with or without Matter.
+[patch.crates-io]
+embassy-embedded-hal     = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-executor         = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-net              = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-sync             = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-time             = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-time-driver      = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+rs-matter                = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3" }
 
 [profile.dev]
 # Rust debug is too slow.

@@ -1,0 +1,68 @@
+# Bench test only: a pretend Matter light over Wi-Fi. Not part of the lock firmware.
+# It is its own workspace so its git dependencies stay out of the lock's Cargo.lock.
+[workspace]
+
+[package]
+description  = "Bench test: a pretend Matter light over Wi-Fi on the ESP32-C6"
+edition      = "2024"
+license      = "MIT"
+name         = "matter-light-test"
+publish      = false
+rust-version = "1.100"
+version      = "0.1.0"
+
+[dependencies]
+# Same esp-* versions as firmware/, using `log` in place of `defmt`.
+esp-alloc              = "0.12.0"
+esp-bootloader-esp-idf = { version = "0.7.0", features = ["embedded-storage", "esp32c6", "log-04", "unstable-hal"] }
+esp-hal                = { version = "~1.3", features = ["esp32c6", "exception-handler", "log-04", "unstable"] }
+esp-radio              = { version = "1.0.0-rc.0", features = ["ble", "esp32c6", "log-04", "unstable"] }
+esp-rtos               = { version = "0.5.0", features = ["embassy", "esp-radio", "esp32c6"] }
+
+embassy-embedded-hal = "0.6"
+embassy-executor     = "0.10.0"
+log                  = "0.4"
+portable-atomic      = { version = "1", features = ["critical-section"] }
+rtt-target           = { version = "0.6.2", features = ["log"] }
+static_cell          = "2.1"
+tinyrlibc            = { version = "0.5", default-features = false, features = ["memchr", "strtoul", "utoa"] }
+
+# Not on crates.io yet, so pinned to an exact commit.
+rs-matter-embassy = { git = "https://github.com/sysgrok/rs-matter-embassy", rev = "51e0281082a577bb782ed8f30cce75c3b50ff35c", default-features = false, features = [
+  "embassy-net",
+  "esp",
+  "log",
+  "rustcrypto",
+  "trouble",
+] }
+
+# rs-matter-embassy relies on unreleased versions of these, and a dependency's own patches
+# don't apply here. Pinned to the commits this test was built with.
+[patch.crates-io]
+embassy-embedded-hal     = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-executor         = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-net              = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-sync             = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-time             = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-time-driver      = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "f25d3408822fc351ba966bffe930d27a2032ea6e" }
+rs-matter                = { git = "https://github.com/project-chip/rs-matter", rev = "a6785099f09055d57bb6185b69c4f67f34b3daf3" }
+
+[profile.dev]
+opt-level = "s"
+
+[profile.release]
+codegen-units    = 1
+debug            = 2
+debug-assertions = false
+incremental      = false
+lto              = 'fat'
+opt-level        = 's'
+overflow-checks  = false
+
+# The radio blobs need opt-level 2 or 3; esp-radio documents failures below that.
+[profile.dev.package.esp-radio]
+opt-level = 3
+
+[profile.release.package.esp-radio]
+opt-level = 3

@@ -44,9 +44,9 @@ mod tests {
 
     #[test]
     fn test_my_logic() {
-        let state = LockState::Locked;
-        let new_state = state.apply_command(LockCommand::Unlock);
-        assert_eq!(new_state, LockState::Unlocking);
+        let mut button = ButtonTracker::new();
+        button.update(false, 0);
+        assert_eq!(button.update(true, 20), Some(ButtonEvent::Pressed));
     }
 }
 ```
@@ -68,28 +68,18 @@ The core library is designed to be:
 - **Hardware-agnostic** - Business logic separated from hardware concerns
 - **Well-tested** - Comprehensive unit test coverage
 
-### Example: Lock State Machine
+### Example: Button
 
-The `lock_state` module demonstrates the pattern:
+The `button` module demonstrates the pattern:
 
 ```rust
-// In smart-lock-core/src/lock_state.rs
+// In smart-lock-core/src/button.rs
 
-pub enum LockState {
-    Locked,
-    Unlocked,
-    Locking,
-    Unlocking,
-    Error,
-}
+pub struct ButtonTracker { /* ... */ }
 
-impl LockState {
-    pub fn apply_command(self, command: LockCommand) -> Self {
-        // Pure logic, no hardware access
-        match (self, command) {
-            (LockState::Locked, LockCommand::Unlock) => LockState::Unlocking,
-            // ... more state transitions
-        }
+impl ButtonTracker {
+    pub fn update(&mut self, is_down: bool, now_ms: u64) -> Option<ButtonEvent> {
+        // Pure logic: the caller reads the pin and the clock
     }
 }
 
@@ -118,6 +108,32 @@ For hardware-specific code, you'll need to test on actual ESP32-C6 hardware:
    - Observe defmt logs through the configured `probe-rs` runner
    - Verify hardware behavior
    - Test integration points
+
+### Lock Controller Checklist
+
+Build with `bench-assumed-position` until the thumb-turn switches are fitted, and keep the servo off any lock.
+
+1. Power the board on. The servo must not move.
+2. Press the button briefly. The first press locks, because the position is unknown. The next press unlocks.
+3. Press twice quickly. The second press doesn't move the servo again, and the first move finishes.
+4. Hold the button for 4 seconds and release it. The servo must not move.
+
+### Matter Checklist
+
+Install and show the log, from `firmware/`:
+
+```bash
+cargo run --release --no-default-features --features matter,bench-assumed-position
+```
+
+1. The log shows this lock's own pairing code and QR code. Save a copy for the label.
+2. Pair in Apple Home and accept the "uncertified accessory" warning. The lock shows as "Bench lock".
+3. Note how Apple Home shows the lock before its first move, while the position is unknown.
+4. Lock and unlock from Apple Home, then with the button. Apple Home must follow the button. Lock again when it is already locked: Apple Home must not stay on "Locking".
+5. Unplug the board for 10 seconds. The servo must not move at power-on, the log must show no pairing code, and Apple Home must work again without pairing.
+6. Send a lock command during pairing, before the home is added, using a Matter test tool. It must be refused.
+7. Copy the last `MEMORY` line.
+8. Hold the button for 10 seconds. The servo must not move. After the restart, the log shows the same pairing code as before.
 
 ### BLE GATT Hardware Checklist
 
@@ -209,39 +225,28 @@ When adding a new feature:
 ## Example Test Suite
 
 ```rust
-// smart-lock-core/src/lock_state.rs
+// smart-lock-core/src/button.rs
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_lock_unlock_cycle() {
-        let mut state = LockState::Locked;
-        state = state.apply_command(LockCommand::Unlock);
-        assert_eq!(state, LockState::Unlocking);
+    fn test_short_press_is_reported_on_release() {
+        let mut button = ButtonTracker::new();
+        button.update(false, 0);
+        button.update(true, 1_000);
+        assert_eq!(
+            button.update(false, 1_120),
+            Some(ButtonEvent::ShortPress { held_ms: 120 })
+        );
     }
 
     #[test]
-    fn test_reset_from_any_state() {
-        let states = [
-            LockState::Unlocked,
-            LockState::Error,
-            LockState::Locking,
-        ];
-
-        for state in states {
-            let result = state.apply_command(LockCommand::Reset);
-            assert_eq!(result, LockState::Locked);
-        }
-    }
-
-    #[test]
-    fn test_invalid_transitions() {
-        // Test that invalid commands are handled gracefully
-        let state = LockState::Locked;
-        let result = state.apply_command(LockCommand::Lock);
-        assert_eq!(result, LockState::Locked);
+    fn test_button_held_since_start_up_is_not_a_press() {
+        let mut button = ButtonTracker::new();
+        assert_eq!(button.update(true, 20), None);
+        assert_eq!(button.update(false, 40), None);
     }
 }
 ```
@@ -260,6 +265,7 @@ cargo test --all-features --package smart-lock-core --no-fail-fast
 cd firmware
 cargo build --release
 cargo clippy -- -D warnings
+cargo clippy --no-default-features --features matter -- -D warnings
 ```
 
 The CI firmware size budget sums the ELF `text` and initialized `data` load footprint. It does not use the debug ELF's on-disk byte count, which includes debug and symbol metadata that is not flashed. Zero-initialized `bss` is RAM usage and is also excluded from the flash budget.

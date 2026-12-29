@@ -5,7 +5,9 @@
 
 pub mod button;
 pub mod led;
+pub mod lock;
 pub mod nfc;
+pub mod position;
 pub mod registry;
 pub mod servo;
 pub mod uwb;

@@ -17,7 +17,9 @@ smart-lock/
 Implemented today:
 
 - ESP32-C6 Embassy firmware initialization and component registry
-- GPIO0 button input wired to GPIO22 servo lock/unlock control (verified on hardware)
+- One lock controller with a permission check, used by the button, Bluetooth and Matter. The servo moves only after an allowed request, never at power-on
+- Lock position from two thumb-turn switches on GPIO20 (locked) and GPIO21 (unlocked); the switches aren't fitted yet
+- Apple Home (Matter over Wi-Fi) as a separate build, not yet tested on hardware
 - WS2812B status LED, PN532 NFC, and DW3000 UWB probing/task foundations
 - Development-only BLE advertising and an unauthenticated GATT service for status, commands, responses, and selected text diagnostics
 - Host-testable `no_std` lock-state, component-status, and protocol logic
@@ -26,7 +28,7 @@ Implemented today:
 Planned or incomplete:
 
 - BLE authentication and companion-app device communication
-- Matter over Thread, Apple Home Key authentication, and Aliro/UWB unlock flows
+- Apple Home Key authentication, and Aliro/UWB unlock flows
 - Secure-element and reed-switch integration
 - Smart-lock configuration, calibration, and diagnostics UI
 
@@ -46,6 +48,14 @@ The BLE service is not production-safe: nearby clients can issue actuator comman
 cd firmware
 cargo build --release
 ```
+
+This build contains the open Bluetooth service. For Apple Home instead, use the `matter` build, which leaves that service out:
+
+```bash
+cargo build --release --no-default-features --features matter
+```
+
+Until the thumb-turn switches are fitted, add `bench-assumed-position` to either build (`--features bench-assumed-position`, or `--features matter,bench-assumed-position`). It assumes every move succeeds, so use it only on the bench. Without it and without switches, each move is reported as a jam, and the button only ever asks to lock.
 
 ### Running the Companion App
 

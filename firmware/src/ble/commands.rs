@@ -1,9 +1,12 @@
-use smart_lock_core::{Command, ComponentId, ErrorCode, Response, Rgb, protocol::decode_command};
+use smart_lock_core::{
+    Action, Command, ComponentId, DenyReason, ErrorCode, Requester, Response, Rgb,
+    protocol::decode_command,
+};
 
 use crate::components::{
     ComponentRegistry,
     led::{LED_CHANNEL, LedCommand},
-    servo::{request_lock, request_unlock},
+    lock,
 };
 
 /// Parse and dispatch one complete, bounded JSON command write.
@@ -18,18 +21,8 @@ pub fn handle_command(input: &[u8], registry: &ComponentRegistry) -> Response {
             components: registry.status(),
             lock_state: registry.lock_state(),
         },
-        Command::Lock => request_lock(registry).map_or_else(
-            |error| Response::Error {
-                code: error_code(error),
-            },
-            |_| Response::Ok,
-        ),
-        Command::Unlock => request_unlock(registry).map_or_else(
-            |error| Response::Error {
-                code: error_code(error),
-            },
-            |_| Response::Ok,
-        ),
+        Command::Lock => move_lock(registry, Action::Lock),
+        Command::Unlock => move_lock(registry, Action::Unlock),
         Command::SetLedColor { r, g, b } => {
             if !registry.is_available(ComponentId::Led) {
                 Response::Error {
@@ -49,11 +42,28 @@ pub fn handle_command(input: &[u8], registry: &ComponentRegistry) -> Response {
     }
 }
 
-fn error_code(error: crate::components::servo::ServoCommandError) -> ErrorCode {
-    use crate::components::servo::ServoCommandError;
-    match error {
-        ServoCommandError::Unavailable => ErrorCode::ComponentUnavailable,
-        ServoCommandError::QueueFull => ErrorCode::InternalError,
-        ServoCommandError::Busy => ErrorCode::NotPermitted,
+fn move_lock(registry: &ComponentRegistry, action: Action) -> Response {
+    match lock::request(
+        registry,
+        Requester::OpenBluetooth,
+        action,
+        &lock::NobodyEnrolled,
+    ) {
+        Ok(_) => Response::Ok,
+        Err(reason) => Response::Error {
+            code: error_code(reason),
+        },
+    }
+}
+
+fn error_code(reason: DenyReason) -> ErrorCode {
+    match reason {
+        DenyReason::NoServo => ErrorCode::ComponentUnavailable,
+        DenyReason::NotProven
+        | DenyReason::NotEnrolled
+        | DenyReason::Expired
+        | DenyReason::Resetting
+        | DenyReason::RemoteOff
+        | DenyReason::Busy => ErrorCode::NotPermitted,
     }
 }

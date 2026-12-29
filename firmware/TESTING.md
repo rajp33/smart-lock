@@ -137,7 +137,7 @@ cargo run --release --features matter,bench-assumed-position
 
 ### Phones Checklist
 
-Keep the servo off any lock. Use the test tool in `lock-client/` on a Mac or Linux computer with Bluetooth. `cargo run -- help` lists its commands.
+Keep the servo off any lock. Use the test tool in `lock-client/` on a Mac or Linux computer with Bluetooth. `cargo run -- help` lists its commands. All steps but the real radio's can be tried first on an emulated board, see `lock-client/emulator/README.md`.
 
 1. Erase the flash, install the firmware and copy the setup code from the log.
 2. Hold the button for 3 seconds and release it. The light pulses blue. Run `pair <setup code>`.

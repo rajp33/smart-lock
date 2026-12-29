@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Three virtual phones for a lock that runs in Espressif's emulator.
+"""Virtual phones for a lock that runs in Espressif's emulator.
 
-esp-emu connects to port 9544 as the lock's Bluetooth radio. Each connection to
+esp-emu connects to port 9544 as the lock's Bluetooth radio, and a Matter
+controller may use port 9545 as its own. Each connection to
 port 9600 is one phone: it scans, connects and subscribes over virtual
 Bluetooth, then passes message pieces on. See README.md beside this file.
 """
@@ -20,7 +21,8 @@ SERVICE = "4DB54A1D-8B4D-4962-9026-9C064F60FFD4"
 TO_LOCK = "C275B3A7-4AEB-4042-8393-BF288F73925F"
 FROM_LOCK = "EE8D4C6F-1C23-4E72-A829-D77853079987"
 LOCK_ADDRESS = "00:11:22:33:44:55"
-RADIO_PORT, PHONE_PORT = 9544, 9600
+HOME_ADDRESS = "C4:00:00:00:00:02"
+RADIO_PORT, HOME_PORT, PHONE_PORT = 9544, 9545, 9600
 PHONES = 4
 
 
@@ -73,6 +75,19 @@ class Link(LocalLink):
             asyncio.get_running_loop().call_soon(
                 receiver.on_link_acl_data, connection.self_address, transport, data
             )
+
+
+class HomeController(Controller):
+    """The home app's radio. Its library expects a fixed address and older events."""
+
+    def __init__(self, *args, **options):
+        super().__init__(*args, public_address=HOME_ADDRESS, **options)
+        self.random_address = hci.Address(HOME_ADDRESS, hci.Address.PUBLIC_DEVICE_ADDRESS)
+        self.le_features &= ~hci.LeFeatureMask.LL_PRIVACY
+        self.le_features &= ~hci.LeFeatureMask.LE_EXTENDED_ADVERTISING
+
+    def on_hci_le_set_random_address_command(self, command):
+        return hci.HCI_StatusReturnParameters(hci.HCI_ErrorCode.SUCCESS)
 
 
 class Phone:
@@ -199,6 +214,8 @@ async def main():
         link=link,
         public_address=LOCK_ADDRESS,
     )
+    home = await open_transport(f"tcp-server:127.0.0.1:{HOME_PORT}")
+    _home = HomeController("home", host_source=home.source, host_sink=home.sink, link=link)
     print("ready", flush=True)
     await asyncio.get_running_loop().create_future()
 

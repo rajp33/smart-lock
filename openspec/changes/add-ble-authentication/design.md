@@ -80,6 +80,14 @@ Measured on the board on 2026-12-28 (`experiments/pq-handshake-memory`):
 | ML-DSA-65 check | 0.04 s | 43,128 bytes | 49,752 bytes |
 | P-256 check | 0.11 s | 5,064 bytes | none |
 
+Measured on an emulated board on 2026-12-29, with the whole firmware, while a Matter controller paired over Wi-Fi, two phones watched and a third connected again and again:
+
+| Memory | Size | Never used |
+| --- | --- | --- |
+| Heap | 167,936 bytes | 32,220 bytes |
+| Main stack | 37,640 bytes | 15,036 bytes |
+| Calculation stack | 61,440 bytes | 14,424 bytes |
+
 - Only one handshake runs at a time. Others wait inside their 10-second limit.
 - The calculations run in their own lower-priority thread, so the button, the servo and Matter keep working.
 - They need an exception from the 1,024-byte stack limit in `firmware/.clippy.toml`, limited to that one module.
@@ -89,7 +97,7 @@ If the limit isn't met, change these in order: split the handshake into smaller 
 
 ## Risks / Trade-offs
 
-- **Memory.** Matter's test and this one haven't run together. Adding their numbers leaves about 75 KB for the lock's own code. → Measure it in task 1 before writing the service.
+- **Memory.** On the emulated board, the limit is met by about 2 KB. → Measure it again on the real board, and before adding features.
 - **A visitor indoors who finds the setup code can add a phone.** Raj accepted this. → Owners see a notice at their next connection, can remove the phone and can replace the code.
 - **Website keys sit in browser storage**, not in a security chip. → Scripts can't export them, but malware on that computer might copy the browser's files.
 - **Stored keys on the lock aren't protected yet.** → The lock reports it, and the website shows a warning until the last step.

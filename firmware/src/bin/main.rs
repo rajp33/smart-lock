@@ -45,7 +45,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
 /// Heap besides the memory taken over from the bootloader. What is left of the
 /// memory becomes the main stack.
 const EXTRA_HEAP: usize = if cfg!(feature = "matter") {
-    112 * 1024
+    100 * 1024
 } else {
     64 * 1024
 };

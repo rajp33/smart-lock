@@ -332,6 +332,8 @@ pub enum Reply {
         lock: LockStatus,
         /// The last movement was not confirmed.
         jammed: bool,
+        /// Whether switches measure the position. Otherwise it is only assumed.
+        measured: bool,
         /// This phone's role.
         role: Role,
         /// Whether this phone needs Touch ID or Face ID.
@@ -428,6 +430,7 @@ mod tests {
         let status = Reply::Status {
             lock: LockStatus::Locked,
             jammed: false,
+            measured: true,
             role: Role::Member,
             passkey: false,
             keys_protected: false,
@@ -435,7 +438,7 @@ mod tests {
         };
         assert_eq!(
             status.to_json(),
-            br#"{"result":"status","lock":"locked","jammed":false,"role":"member","passkey":false,"keys_protected":false}"#
+            br#"{"result":"status","lock":"locked","jammed":false,"measured":true,"role":"member","passkey":false,"keys_protected":false}"#
         );
         let error = Reply::Error {
             code: ErrorCode::LastOwner,

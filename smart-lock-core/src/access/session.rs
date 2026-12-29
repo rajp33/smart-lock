@@ -22,7 +22,7 @@ use super::passkey::{self, Assertion, CHALLENGE_LIFETIME_MS, Passkey};
 use super::phones::{Access, Refusal, Role};
 use super::request::{Bytes, ErrorCode, MAX_REQUEST_LEN, PhoneInfo, Reply, Request};
 use super::storage::RecordStore;
-use crate::controller::{Accepted, LockStatus};
+use crate::controller::{Accepted, LockReport};
 use crate::permission::{self, DenyReason, PhoneId, Requester};
 
 /// Time to be accepted after connecting.
@@ -401,16 +401,16 @@ impl Session {
     /// Owners hear once about phones that were added with the setup code.
     pub fn status<S: RecordStore>(
         &mut self,
-        lock: LockStatus,
-        jammed: bool,
+        lock: LockReport,
         access: &mut Access<S>,
         rng: &mut impl CryptoRngCore,
     ) -> Option<Vec<u8>> {
         let id = self.phone()?;
         let phone = access.phone(id)?;
         let reply = Reply::Status {
-            lock,
-            jammed,
+            lock: lock.status,
+            jammed: lock.jammed,
+            measured: lock.measured,
             role: phone.role,
             passkey: phone.passkey.is_some(),
             keys_protected: access.is_protected(),
@@ -784,9 +784,14 @@ mod tests {
         }
 
         fn status(&mut self, lock: &mut Lock) -> Value {
+            let report = LockReport {
+                status: crate::LockStatus::Locked,
+                jammed: false,
+                measured: true,
+            };
             let sealed = self
                 .session
-                .status(LockStatus::Locked, false, lock, &mut TestRng::default())
+                .status(report, lock, &mut TestRng::default())
                 .unwrap();
             self.read(&sealed)
         }

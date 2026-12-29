@@ -135,7 +135,7 @@ impl Phones {
         let mut session = Session::new(now_ms());
         let mut assembler = Assembler::new();
         let hang_ups = self.hang_ups.get();
-        let mut shown = lock::status_and_jam();
+        let mut shown = lock::phone_report();
         loop {
             let event = select(link.next(), Timer::after(TICK)).await;
             if self.hang_ups.get() != hang_ups {
@@ -149,7 +149,7 @@ impl Phones {
                 Either::First(GattConnectionEvent::Gatt { event }) => event,
                 Either::First(_) => continue,
                 Either::Second(()) => {
-                    let current = lock::status_and_jam();
+                    let current = lock::phone_report();
                     if current != shown && session.phone().is_some() {
                         shown = current;
                         if let Err(reason) = self.send_status(&mut session, server, link).await {
@@ -248,9 +248,9 @@ impl Phones {
         server: &Server<'_>,
         link: &Link<'_, '_>,
     ) -> Result<(), Reason> {
-        let (status, jammed) = lock::status_and_jam();
+        let report = lock::phone_report();
         let sealed = session
-            .status(status, jammed, &mut self.access.borrow_mut(), &mut ChipRng)
+            .status(report, &mut self.access.borrow_mut(), &mut ChipRng)
             .ok_or("refused")?;
         send(server, link, Kind::Sealed, &sealed).await
     }

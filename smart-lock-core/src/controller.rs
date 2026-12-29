@@ -26,6 +26,18 @@ pub enum Sensing {
     Assumed,
 }
 
+/// What phones are told about the lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct LockReport {
+    /// The state, as in [`LockController::status`].
+    pub status: LockStatus,
+    /// The last movement was not confirmed.
+    pub jammed: bool,
+    /// Whether switches measure the position. Otherwise it is only assumed.
+    pub measured: bool,
+}
+
 /// What caused a change of position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -320,6 +332,15 @@ impl LockController {
     /// Whether the last movement was not confirmed.
     pub const fn is_jammed(&self) -> bool {
         self.jammed
+    }
+
+    /// What phones are told about the lock.
+    pub const fn report(&self) -> LockReport {
+        LockReport {
+            status: self.status(),
+            jammed: self.is_jammed(),
+            measured: matches!(self.sensing, Sensing::Switches),
+        }
     }
 
     /// The state to report. It is never "locked" while the lock is moving.
@@ -712,6 +733,13 @@ mod tests {
         }
         let times: Vec<u64> = lock.history().map(|record| record.at_ms).collect();
         assert_eq!(times, (3..HISTORY_LEN as u64 + 3).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn test_report_says_whether_the_position_is_measured() {
+        for (sensing, measured) in [(Sensing::Switches, true), (Sensing::Assumed, false)] {
+            assert_eq!(LockController::new(sensing).report().measured, measured);
+        }
     }
 
     #[test]

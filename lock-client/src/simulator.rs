@@ -95,8 +95,8 @@ impl Simulator {
 
     fn status(&self, session: &mut Session) -> Option<(Kind, Vec<u8>)> {
         let inside = &mut *self.inside.lock().unwrap();
-        let (status, jammed) = (inside.controller.status(), inside.controller.is_jammed());
-        let sealed = session.status(status, jammed, &mut inside.access, &mut OsRng)?;
+        let report = inside.controller.report();
+        let sealed = session.status(report, &mut inside.access, &mut OsRng)?;
         Some((Kind::Sealed, sealed))
     }
 

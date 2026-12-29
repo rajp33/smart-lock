@@ -15,8 +15,9 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use smart_lock_core::{
-    Accepted, Action, DenyReason, Enrollment, HISTORY_LEN, LockController, LockEvent, LockStatus,
-    Position, PositionFilter, Record, Request, Requester, Sensing, SwitchFault, SwitchReading,
+    Accepted, Action, DenyReason, Enrollment, HISTORY_LEN, LockController, LockEvent, LockReport,
+    LockStatus, Position, PositionFilter, Record, Request, Requester, Sensing, SwitchFault,
+    SwitchReading,
 };
 
 use super::ComponentRegistry;
@@ -177,12 +178,9 @@ pub fn status() -> LockStatus {
     CONTROLLER.lock(|cell| cell.borrow().status())
 }
 
-/// The state to show on phones, and whether the last movement failed.
-pub fn status_and_jam() -> (LockStatus, bool) {
-    CONTROLLER.lock(|cell| {
-        let controller = cell.borrow();
-        (controller.status(), controller.is_jammed())
-    })
+/// What phones are told about the lock.
+pub fn phone_report() -> LockReport {
+    CONTROLLER.lock(|cell| cell.borrow().report())
 }
 
 /// What happened lately, oldest first.

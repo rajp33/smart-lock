@@ -108,6 +108,9 @@ impl Air for Way {
 fn show_status(status: &Value) {
     let text = |key: &str| status[key].as_str().unwrap_or("?").replace('_', " ");
     println!("The lock is {}. You are {}.", text("lock"), text("role"));
+    if status["measured"] == false {
+        println!("Its position is assumed, not measured.");
+    }
     if status["jammed"] == true {
         println!("The last movement was not confirmed.");
     }

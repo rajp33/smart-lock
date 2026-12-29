@@ -25,7 +25,8 @@ pub mod setup_code;
 pub use button::{ButtonEvent, ButtonTracker};
 pub use component::{ComponentId, ComponentStatus, LedStatus, Rgb};
 pub use controller::{
-    Accepted, Cause, HISTORY_LEN, LockController, LockEvent, LockStatus, Record, Sensing,
+    Accepted, Cause, HISTORY_LEN, LockController, LockEvent, LockReport, LockStatus, Record,
+    Sensing,
 };
 pub use lock_state::LockState;
 pub use permission::{Action, DenyReason, Enrollment, Request, Requester};

@@ -139,7 +139,7 @@ cargo run --release --no-default-features --features matter,bench-assumed-positi
 1. The log shows this lock's own pairing code and QR code. Save a copy for the label.
 2. Pair in Apple Home and accept the "uncertified accessory" warning. The lock shows as "Bench lock".
 3. Note how Apple Home shows the lock before its first move, while the position is unknown.
-4. Lock and unlock from Apple Home, then with the button. Apple Home must follow the button.
+4. Lock and unlock from Apple Home, then with the button. Apple Home must follow the button. Lock again when it is already locked: Apple Home must not stay on "Locking".
 5. Unplug the board for 10 seconds. The servo must not move at power-on, the log must show no pairing code, and Apple Home must work again without pairing.
 6. Send a lock command during pairing, before the home is added, using a Matter test tool. It must be refused.
 7. Copy the last `MEMORY` line.

@@ -38,6 +38,7 @@ Matter lock and unlock commands SHALL be submitted to the shared permission chec
 #### Scenario: Already in position
 - **WHEN** a paired home asks to lock a lock that its switches show as locked
 - **THEN** the command SHALL succeed without moving the servo
+- **AND** SHALL send the unchanged state to subscribed home apps, so none keeps waiting
 
 ### Requirement: Reported Lock State
 
